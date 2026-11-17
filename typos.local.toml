@@ -31,6 +31,10 @@ ignore = [
   '`grep -R "behavior" \.\.\.`',
   # The deliberate misspelt method name quoted in the vendored CmdMox guides.
   '`assert_caled\(\)`',
+  # An environment variable name; uv prints ANSI colour codes when it is set.
+  'FORCE_COLOR',
+  # FFmpeg's `color` source filter, quoted in the walking-skeleton plan.
+  'color=c=0x3366cc',
 ]
 
 [files]
