@@ -14,6 +14,32 @@ class CommandError(Exception):
     """Base class for every command-boundary failure BeatCue distinguishes."""
 
 
+class InvalidCommandRequestError(CommandError):
+    """A request is malformed before any process could be created.
+
+    BeatCue requires an explicit, finite, positive deadline on every command,
+    so a missing or nonsensical timeout is a caller defect rather than a tool
+    failure. Rejecting it here keeps the contract in one place and before any
+    side effect.
+    """
+
+    def __init__(self, program: str, timeout_seconds: float) -> None:
+        """Record the program whose deadline was invalid.
+
+        Parameters
+        ----------
+        program:
+            The catalogued program name on the offending request.
+        timeout_seconds:
+            The invalid deadline the caller supplied.
+        """
+        super().__init__(
+            f"{program!r} needs a finite positive timeout, got {timeout_seconds!r}"
+        )
+        self.program = program
+        self.timeout_seconds = timeout_seconds
+
+
 class UnapprovedProgramError(CommandError):
     """The requested program is not in BeatCue's approved catalogue.
 

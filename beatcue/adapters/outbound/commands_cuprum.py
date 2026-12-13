@@ -25,6 +25,7 @@ Four decisions are worth stating explicitly:
 
 from __future__ import annotations
 
+import math
 import typing as typ
 
 from cuprum import (
@@ -46,6 +47,7 @@ from beatcue.domain.command_errors import (
     CommandSpawnError,
     CommandTimeoutError,
     ExecutableNotFoundError,
+    InvalidCommandRequestError,
     UnapprovedProgramError,
 )
 from beatcue.domain.ports import BytesCommandOutcome, CommandOutcome, CommandRequest
@@ -209,11 +211,26 @@ class CuprumCommandRunner:
             If the program is not in the catalogue. Refusing here means a typo
             or an unexpected helper never becomes a process.
         """
+        _require_explicit_timeout(request)
         try:
             builder = sh.make(Program(request.program), catalogue=self._catalogue)
         except UnknownProgramError as exc:
             raise UnapprovedProgramError(request.program) from exc
         return builder(*request.argv)
+
+
+def _require_explicit_timeout(request: CommandRequest) -> None:
+    """Reject a request whose deadline is not a finite positive number.
+
+    Raises
+    ------
+    InvalidCommandRequestError
+        If the timeout is not a finite, positive value. The message names the
+        program so a caller can find the offending request.
+    """
+    timeout = request.timeout_seconds
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise InvalidCommandRequestError(request.program, timeout)
 
 
 def _translate_failures[ResultT](

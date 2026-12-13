@@ -943,6 +943,10 @@ Cuprum is the v1 command-runner implementation, not a domain dependency. The
 unsuitable or unavailable. Direct `subprocess` calls remain prohibited outside
 the command adapter.
 
+Every request must carry an explicit, finite, positive timeout; the adapter
+rejects a missing or nonsensical deadline with `InvalidCommandRequestError`
+before any process exists.
+
 The port lives in `beatcue/domain/ports.py` and its Cuprum implementation in
 `beatcue/adapters/outbound/commands_cuprum.py`, with the approved programs in
 `commands_catalogue.py` and the composition root in

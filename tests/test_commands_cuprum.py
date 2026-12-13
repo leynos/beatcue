@@ -23,6 +23,7 @@ from beatcue.domain.command_errors import (
     CommandSpawnError,
     CommandTimeoutError,
     ExecutableNotFoundError,
+    InvalidCommandRequestError,
     UnapprovedProgramError,
 )
 from beatcue.domain.ports import CommandRequest
@@ -252,3 +253,14 @@ def test_run_handles_a_result_without_captured_streams(
 
     assert not outcome.stdout
     assert not outcome.stderr
+
+
+@pytest.mark.parametrize("timeout", [0.0, -1.0, float("inf"), float("nan")])
+def test_run_rejects_a_non_positive_or_non_finite_timeout(
+    timeout: float,
+) -> None:
+    """Every command must carry an explicit, finite, positive deadline."""
+    with pytest.raises(InvalidCommandRequestError) as excinfo:
+        _runner().run(CommandRequest("ffprobe", (), timeout))
+
+    assert excinfo.value.program == "ffprobe"
