@@ -12,6 +12,7 @@ deterministic and needs no committed binary.
 
 from __future__ import annotations
 
+import os
 import typing as typ
 import wave
 
@@ -19,7 +20,7 @@ import pytest
 
 # The fixtures are generated with ffprobe and ffmpeg, so the skip guard for
 # real tools lives beside them in this package's conftest.
-from conftest import requires_real_media_tools
+from conftest import REAL_TOOLS_AVAILABLE, requires_real_media_tools
 
 from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
 from beatcue.adapters.outbound.media_ffmpeg_audio import (
@@ -150,3 +151,18 @@ def test_runner_runs_in_the_requested_working_directory(
     assert output.exists()
     assert output.stat().st_size > 0
     assert outcome.cwd == workdir
+
+
+def test_real_media_tools_are_available_in_ci() -> None:
+    """CI must install ffprobe and ffmpeg, or this file's coverage vanishes.
+
+    The other tests here skip themselves when the tools are absent, which is
+    right for a developer machine but wrong for CI: a silent skip would hide
+    the loss of all operating-system coverage. This test fails instead when CI
+    is detected and the tools are missing.
+    """
+    if not os.environ.get("CI"):
+        pytest.skip("not running in CI; a local machine may lack the tools")
+    assert REAL_TOOLS_AVAILABLE, (
+        "CI must install ffprobe and ffmpeg for the real-process tests"
+    )

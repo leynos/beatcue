@@ -15,6 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 FFPROBE = shutil.which("ffprobe")
 FFMPEG = shutil.which("ffmpeg")
+REAL_TOOLS_AVAILABLE = FFPROBE is not None and FFMPEG is not None
 requires_real_media_tools = pytest.mark.skipif(
     FFPROBE is None or FFMPEG is None,
     reason="ffprobe and ffmpeg are required for real-process adapter tests",
