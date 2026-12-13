@@ -316,7 +316,7 @@ Retained technical debt:
   Cuprum.
 - **Suggested direction:** one sentence on the reference plus a "mocking" note.
   This overfits nothing; every adopter meets it.
-- **Issue:** to be filed against `leynos/cuprum` (documentation).
+- **Issue:** leynos/cuprum#819.
 
 ### 2. Note the `CapturedResult` / `CommandResult` split in the migration guide
 
@@ -327,7 +327,7 @@ Retained technical debt:
   results reference.
 - **Impact:** low; the guide mentions it, but placement makes it easy to miss.
 - **Suggested direction:** a "returning one outcome from both modes" recipe.
-- **Issue:** to be filed against `leynos/cuprum` (documentation).
+- **Issue:** leynos/cuprum#820.
 
 ### 3. Performance: confirm the teardown allowance
 
@@ -338,8 +338,7 @@ Retained technical debt:
 - **Suggested direction:** an upstream note (or measurement) confirming that the
   residue is the documented cleanup allowance, so adopters can budget for it
   without re-measuring.
-- **Issue:** to be filed against `leynos/cuprum` (documentation or performance
-  investigation).
+- **Issue:** leynos/cuprum#821.
 
 No defect was found in Cuprum. Every recommendation above is documentation or
 measurement; none proposes a feature that would overfit BeatCue.
