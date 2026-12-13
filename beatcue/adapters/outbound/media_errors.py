@@ -39,6 +39,7 @@ class MediaFailure(enum.StrEnum):
     EXIT_NON_ZERO = "exit_non_zero"
     COMMAND = "command"
     MALFORMED_JSON = "malformed_json"
+    MALFORMED_STREAM = "malformed_stream"
     NON_OBJECT_DOCUMENT = "non_object_document"
     MISSING_DURATION = "missing_duration"
     NON_POSITIVE_DURATION = "non_positive_duration"
@@ -50,6 +51,9 @@ _MESSAGES = {
     ),
     MediaFailure.COMMAND: "{program} could not run: {reason}",
     MediaFailure.MALFORMED_JSON: "{program} produced malformed JSON for {source}",
+    MediaFailure.MALFORMED_STREAM: (
+        "{program} produced a stream without a usable index for {source}"
+    ),
     MediaFailure.NON_OBJECT_DOCUMENT: (
         "{program} produced a non-object JSON document for {source}"
     ),

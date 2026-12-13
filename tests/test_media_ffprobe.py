@@ -202,3 +202,23 @@ def test_probe_wraps_a_command_failure(cmd_mox: CmdMox, tmp_path: pathlib.Path) 
         )
 
     assert excinfo.value.failure is MediaFailure.COMMAND
+
+
+def test_probe_rejects_a_stream_without_a_usable_index(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """A malformed stream entry raises a structured probe error."""
+    cmd_mox.mock("ffprobe").returns(
+        stdout="""
+        {
+          "streams": [{"index": "not-a-number", "codec_type": "video"}],
+          "format": {"duration": "1.0"}
+        }
+        """
+    )
+
+    with pytest.raises(MediaProbeError) as excinfo:
+        _probe().probe(tmp_path / "clip.mp4")
+
+    assert excinfo.value.failure is MediaFailure.MALFORMED_STREAM
+    assert excinfo.value.outcome is not None

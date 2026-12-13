@@ -100,3 +100,16 @@ def test_extract_to_bytes_matches_file_backed_duration(
     wav_bytes = file_extraction.path.stat().st_size
     assert piped_seconds > 0
     assert wav_bytes > len(piped.payload)
+
+
+def test_extract_reports_no_audio_as_a_diagnostic(
+    clip_without_audio: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """A real video-only input yields a diagnostic, not an extraction error."""
+    extraction = FfmpegAudioExtractor(CuprumCommandRunner()).extract_to_file(
+        clip_without_audio, tmp_path / "audio.wav"
+    )
+
+    assert extraction.has_audio is False
+    assert extraction.path is None
+    assert not (tmp_path / "audio.wav").exists()

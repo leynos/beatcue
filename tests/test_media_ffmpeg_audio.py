@@ -8,6 +8,7 @@ which is deliberately independent of these mocks.
 
 from __future__ import annotations
 
+import pathlib
 import typing as typ
 
 import pytest
@@ -23,9 +24,8 @@ from beatcue.adapters.outbound.media_ffmpeg_audio import (
 from beatcue.domain.command_errors import ExecutableNotFoundError
 
 if typ.TYPE_CHECKING:
-    import pathlib
-
     from cmd_mox import CmdMox
+    from cmd_mox.ipc import Invocation
 
     from beatcue.domain.ports import CommandRunner
 
@@ -37,29 +37,38 @@ def _extractor(runner: CuprumCommandRunner | None = None) -> FfmpegAudioExtracto
     return FfmpegAudioExtractor(runner or CuprumCommandRunner())
 
 
-def test_extract_to_file_builds_the_documented_vector(
+def test_extract_to_file_writes_atomically_to_a_temporary_path(
     cmd_mox: CmdMox, tmp_path: pathlib.Path
 ) -> None:
-    """File-backed extraction names the destination in ffmpeg's own argv."""
+    """File-backed extraction writes a temporary file, then renames it."""
     source = tmp_path / "clip.mp4"
     destination = tmp_path / "audio.wav"
-    cmd_mox.mock("ffmpeg").with_args(
-        "-nostdin",
-        "-v",
-        "error",
-        "-y",
-        "-i",
-        str(source),
-        "-vn",
-        "-ac",
-        str(TARGET_CHANNELS),
-        "-ar",
-        str(TARGET_SAMPLE_RATE_HZ),
-        "-f",
-        "wav",
-        str(destination),
-    ).returns(stdout="", exit_code=0)
-    destination.write_bytes(b"RIFF")
+    captured: dict[str, str] = {}
+
+    def _write_temporary(invocation: Invocation) -> tuple[str, str, int]:
+        """Write the temporary output file the adapter then renames."""
+        temporary = invocation.args[-1]
+        captured["temporary"] = temporary
+        assert pathlib.Path(temporary).parent == tmp_path
+        pathlib.Path(temporary).write_bytes(b"RIFF")
+        return ("", "", 0)
+
+    cmd_mox.mock("ffmpeg").with_matching_args(
+        *([lambda a: a == "-nostdin"]),
+        *([lambda a: a == "-v"]),
+        *([lambda a: a == "error"]),
+        *([lambda a: a == "-n"]),
+        *([lambda a: a == "-i"]),
+        *([lambda a: a == str(source)]),
+        *([lambda a: a == "-vn"]),
+        *([lambda a: a == "-ac"]),
+        *([lambda a: a == str(TARGET_CHANNELS)]),
+        *([lambda a: a == "-ar"]),
+        *([lambda a: a == str(TARGET_SAMPLE_RATE_HZ)]),
+        *([lambda a: a == "-f"]),
+        *([lambda a: a == "wav"]),
+        lambda a: a.endswith(".wav"),
+    ).runs(_write_temporary)
 
     extraction = _extractor().extract_to_file(source, destination)
 
@@ -67,6 +76,53 @@ def test_extract_to_file_builds_the_documented_vector(
     assert extraction.payload is None
     assert extraction.sample_rate_hz == TARGET_SAMPLE_RATE_HZ
     assert extraction.channels == TARGET_CHANNELS
+    assert destination.read_bytes() == b"RIFF"
+    assert not pathlib.Path(captured["temporary"]).exists()
+
+
+def test_extract_to_file_leaves_an_existing_destination_on_failure(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """A failed extraction does not touch an existing destination file."""
+    source = tmp_path / "clip.mp4"
+    destination = tmp_path / "audio.wav"
+    destination.write_bytes(b"original")
+    cmd_mox.mock("ffmpeg").returns(stderr="decode error", exit_code=2)
+
+    with pytest.raises(AudioExtractionError):
+        _extractor().extract_to_file(source, destination)
+
+    assert destination.read_bytes() == b"original"
+
+
+def test_extract_to_file_reports_absent_audio_as_a_diagnostic(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """Media with no audio stream is a diagnostic, not a failure."""
+    source = tmp_path / "video-only.mp4"
+    cmd_mox.mock("ffmpeg").returns(
+        stderr="Output file does not contain any stream", exit_code=234
+    )
+
+    extraction = _extractor().extract_to_file(source, tmp_path / "audio.wav")
+
+    assert extraction.has_audio is False
+    assert extraction.path is None
+    assert not (tmp_path / "audio.wav").exists()
+
+
+def test_extract_to_bytes_reports_absent_audio_as_a_diagnostic(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """The byte route reports absent audio as a diagnostic too."""
+    cmd_mox.mock("ffmpeg").returns(
+        stderr="Output file does not contain any stream", exit_code=234
+    )
+
+    extraction = _extractor().extract_to_bytes(tmp_path / "video-only.mp4")
+
+    assert extraction.has_audio is False
+    assert extraction.payload is None
 
 
 def test_extract_to_bytes_builds_the_documented_vector(
@@ -78,7 +134,7 @@ def test_extract_to_bytes_builds_the_documented_vector(
         "-nostdin",
         "-v",
         "error",
-        "-y",
+        "-n",
         "-i",
         str(source),
         "-vn",

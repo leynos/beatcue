@@ -143,6 +143,8 @@ class AudioExtraction(typ.NamedTuple):
 
     Delivery is explicit rather than implied: a caller that receives a path
     owns the file, while a caller that receives bytes owns only the payload.
+    An extraction that found no audio stream reports ``has_audio`` false and
+    carries neither a path nor a payload; that is a diagnostic, not a failure.
     """
 
     path: pathlib.Path | None
@@ -150,6 +152,7 @@ class AudioExtraction(typ.NamedTuple):
     sample_rate_hz: int
     channels: int
     sample_format: str
+    has_audio: bool = True
 
 
 class AudioExtractor(typ.Protocol):

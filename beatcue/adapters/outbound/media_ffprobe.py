@@ -143,7 +143,7 @@ def _parse(source: pathlib.Path, outcome: CommandOutcome) -> ProbedMedia:
     return ProbedMedia(
         source_path=source,
         duration_seconds=duration,
-        streams=tuple(_stream(entry) for entry in streams_section),
+        streams=tuple(_stream(entry, source, outcome) for entry in streams_section),
         format_name=str(format_section.get("format_name", "")),
     )
 
@@ -212,11 +212,20 @@ def _duration(
     return duration
 
 
-def _stream(entry: cabc.Mapping[str, object]) -> ProbedStream:
-    """Convert one `ffprobe` stream entry to a domain value."""
+def _stream(
+    entry: cabc.Mapping[str, object],
+    source: pathlib.Path,
+    outcome: CommandOutcome,
+) -> ProbedStream:
+    """Convert one `ffprobe` stream entry to a domain value.
+
+    A stream index that is not an integer is a malformed document, so it
+    becomes a structured probe error carrying the command outcome rather than
+    a bare `ValueError` escaping to the caller.
+    """
     codec_type = str(entry.get("codec_type", ""))
     return ProbedStream(
-        stream_index=int(typ.cast("int", entry.get("index", -1))),
+        stream_index=_stream_index(entry, source, outcome),
         kind=_STREAM_KINDS.get(codec_type, MediaStreamKind.OTHER),
         codec_name=str(entry.get("codec_name", "")),
         duration_seconds=_optional_float(entry.get("duration")),
@@ -224,6 +233,21 @@ def _stream(entry: cabc.Mapping[str, object]) -> ProbedStream:
         height=_optional_int(entry.get("height")),
         sample_rate_hz=_optional_int(entry.get("sample_rate")),
     )
+
+
+def _stream_index(
+    entry: cabc.Mapping[str, object],
+    source: pathlib.Path,
+    outcome: CommandOutcome,
+) -> int:
+    """Return the stream index, or raise a structured probe error."""
+    try:
+        return int(typ.cast("int", entry.get("index")))
+    except _CONVERSION_ERRORS as exc:
+        raise MediaProbeError(
+            MediaFailure.MALFORMED_STREAM,
+            FailureDetail(PROGRAM, source=source, outcome=outcome, cause=exc),
+        ) from exc
 
 
 def _optional_float(value: object) -> float | None:

@@ -957,12 +957,18 @@ hang until its deadline.
 ### 16.1 Audio delivery
 
 `ffmpeg` audio may reach the application through a pipe or through a file. The
-adapter prefers file-backed delivery, where `ffmpeg` writes a WAV file the
-caller names, because a ten-minute extraction delivered as pipe-encoded PCM
-raised the parent's peak resident memory from about 40 MiB to about 120 MiB,
-while file-backed delivery stayed flat. Byte delivery remains available for
-callers that cannot use the filesystem. The measurements are in the
-[adoption postmortem](postmortems/cuprum-v0-2-0-beta3-adoption.md).
+adapter prefers file-backed delivery because a ten-minute extraction delivered
+as pipe-encoded PCM raised the parent's peak resident memory from about 40 MiB
+to about 120 MiB, while file-backed delivery stayed flat. The file is written
+atomically: `ffmpeg` writes a temporary file beside the destination and the
+adapter renames it into place only after a clean exit, so a failure, a timeout
+or an absent audio stream leaves any existing destination untouched. Byte
+delivery remains available for callers that cannot use the filesystem.
+
+Media with no audio stream is a diagnostic, not a failure. `ffmpeg` exits
+non-zero for such input, and the extractor recognises that case and returns an
+extraction with `has_audio=False` rather than raising. The measurements are in
+the [adoption postmortem](postmortems/cuprum-v0-2-0-beta3-adoption.md).
 
 ## 17. Testing and verification
 

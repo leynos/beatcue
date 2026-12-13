@@ -44,7 +44,14 @@ import time
 import typing as typ
 from pathlib import Path
 
-from cuprum import Program, ProgramCatalogue, StdinInput, sh
+from cuprum import (
+    Program,
+    ProgramCatalogue,
+    RunOutputOptions,
+    StdinInput,
+    TimeoutExpired,
+    sh,
+)
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
@@ -223,6 +230,51 @@ def _cancel_arguments(source: Path) -> list[str]:
     ]
 
 
+LINES = 500
+LINE_DELAY_S = 0.002
+
+
+def _cuprum_stream_backpressure(catalogue: ProgramCatalogue) -> dict[str, float]:
+    """Measure whether a slow line consumer throttles a chatty child.
+
+    A child writes ``LINES`` numbered lines as fast as it can. The consumer
+    sleeps ``LINE_DELAY_S`` per line, so a bounded queue must apply
+    backpressure: the run cannot finish faster than the consumer allows. A
+    run that finishes in about ``LINES * LINE_DELAY_S`` seconds was throttled;
+    a run that finishes in the child's own write time buffered the output
+    instead. Both timings are reported so the conclusion is reproducible.
+    """
+    command = sh.make(Program("python"), catalogue=catalogue)(
+        "-c",
+        f"import sys\nfor n in range({LINES}): print(n, flush=True)",
+    )
+    seen = 0
+
+    def _slow(line: object) -> None:
+        """Delay each line so the consumer, not the child, sets the pace."""
+        nonlocal seen
+        seen += 1
+        time.sleep(LINE_DELAY_S)
+
+    started = time.perf_counter()
+    result = command.run_sync(
+        timeout=AUDIO_TIMEOUT,
+        output=RunOutputOptions(capture=True, on_line=_slow),
+        stdin=StdinInput(text=""),
+    )
+    elapsed = time.perf_counter() - started
+    _require_success("backpressure/cuprum", ok=result.ok, detail=result.stderr or "")
+    consumer_floor_s = LINES * LINE_DELAY_S
+    return {
+        "lines": LINES,
+        "line_delay_ms": LINE_DELAY_S * 1000,
+        "consumer_floor_s": round(consumer_floor_s, 3),
+        "elapsed_s": round(elapsed, 3),
+        "throttled": elapsed >= consumer_floor_s * 0.9,
+        "lines_seen": seen,
+    }
+
+
 def _cuprum_cancel(catalogue: ProgramCatalogue, source: Path) -> tuple[float, bool]:
     """Time Cuprum's timeout teardown for a long extraction."""
     command = sh.make(Program("ffmpeg"), catalogue=catalogue)(
@@ -232,7 +284,7 @@ def _cuprum_cancel(catalogue: ProgramCatalogue, source: Path) -> tuple[float, bo
     timed_out = False
     try:
         command.run_sync(timeout=CANCEL_DEADLINE, stdin=StdinInput(text=""))
-    except Exception:  # ruff: ignore[blind-except] - the deadline is the outcome under test
+    except TimeoutExpired:
         timed_out = True
     return time.perf_counter() - started, timed_out
 
@@ -256,7 +308,11 @@ def _reference_cancel(source: Path) -> tuple[float, bool]:
 
 
 def _summary(label: str, samples: cabc.Sequence[float]) -> dict[str, object]:
-    """Return the summary statistics for one labelled sample set."""
+    """Return the summary statistics, and the raw samples, for one workload.
+
+    Raw per-run milliseconds are included so a reader can judge the
+    distribution and reproduce the aggregates rather than trusting them.
+    """
     return {
         "workload": label,
         "runs": len(samples),
@@ -267,6 +323,7 @@ def _summary(label: str, samples: cabc.Sequence[float]) -> dict[str, object]:
         "stdev_ms": (
             round(statistics.stdev(samples) * 1000, 2) if len(samples) > 1 else 0.0
         ),
+        "samples_ms": [round(sample * 1000, 2) for sample in samples],
     }
 
 
@@ -341,6 +398,14 @@ def _report_cancel(catalogue: ProgramCatalogue, source: Path, runs: int) -> None
     })
 
 
+def _report_backpressure() -> None:
+    """Measure and report the slow-consumer backpressure workload."""
+    _emit({
+        "workload": "backpressure/cuprum",
+        **_cuprum_stream_backpressure(_catalogue("python")),
+    })
+
+
 def main(argv: cabc.Sequence[str]) -> None:
     """Run every workload and print one JSON line per summary."""
     source, repetitions = _parse(argv)
@@ -361,6 +426,7 @@ def main(argv: cabc.Sequence[str]) -> None:
     _report_audio(catalogue, source, repetitions)
     _emit({"peak_rss_mib": round(_peak_rss_mib(), 1)})
     _report_cancel(catalogue, source, repetitions)
+    _report_backpressure()
 
 
 if __name__ == "__main__":
