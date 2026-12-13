@@ -212,7 +212,7 @@ Friction:
   default is never seen until a child blocks.
 - `CommandResult` and `CapturedResult` are distinct dataclasses; code that
   funnels both into one outcome (as BeatCue's adapter does) must branch on the
-  type or normalise first. The guide documents this but it is easy to miss.
+  type or normalize first. The guide documents this but it is easy to miss.
 - `result.duration` is a `float` of seconds on the result types BeatCue uses,
   while some Cuprum-adjacent code paths speak of durations as `timedelta`; the
   adapter converts explicitly.

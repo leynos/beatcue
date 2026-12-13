@@ -189,6 +189,13 @@ Additional docs:
 - [Scripting standards](docs/scripting-standards.md) - Guidance for writing
   robust scripts, including secure command execution via `cuprum`, catalogue
   allowlisting, and command mocking patterns with `cmd-mox`.
+- [Cuprum users' guide](docs/cuprum-users-guide.md) - Vendored upstream API
+  reference for the pinned `cuprum==0.2.0b3` release.
+- [Cuprum 0.2.0 migration guide](docs/cuprum-v0-2-0-migration-guide.md) -
+  Vendored upstream changes between Cuprum 0.1 and 0.2.0 and between the 0.2.0
+  betas.
+- [Cuprum command runner adoption](docs/cuprum-adoption.md) - Provenance for
+  the vendored guides and the tag and digest verification.
 - Before adding or updating helper scripts, read the scripting standards guide
   and follow its `Cyclopts`, `cuprum`, `pathlib`, and `cmd-mox` conventions.
 
