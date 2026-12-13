@@ -911,6 +911,14 @@ direct `subprocess` calls. Cuprum provides typed command building, an approved
 program catalogue, async execution, synchronous wrappers, graceful
 cancellation, and structured command results.[^12]
 
+The repository pins `cuprum==0.2.0b3`, the published prerelease the adapter is
+written and verified against. The users' guide and the 0.2.0 migration guide
+are vendored at that release as
+[the Cuprum users' guide](cuprum-users-guide.md) and
+[the Cuprum 0.2.0 migration guide](cuprum-v0-2-0-migration-guide.md). The tag,
+commit and distribution digests are recorded in
+[Cuprum command runner adoption](cuprum-adoption.md).
+
 BeatCue defines a catalogue containing:
 
 - `ffprobe`
@@ -934,6 +942,23 @@ Cuprum is the v1 command-runner implementation, not a domain dependency. The
 `CommandRunner` port is the replacement boundary if Cuprum ever becomes
 unsuitable or unavailable. Direct `subprocess` calls remain prohibited outside
 the command adapter.
+
+The port lives in `beatcue/domain/ports.py` and its Cuprum implementation in
+`beatcue/adapters/outbound/commands_cuprum.py`, with the approved programs in
+`commands_catalogue.py` and the composition root in
+`beatcue/config/compose.py`. The runner always supplies the child's standard
+input, because Cuprum otherwise inherits it and a tool that reads stdin can
+hang until its deadline.
+
+### 16.1 Audio delivery
+
+`ffmpeg` audio may reach the application through a pipe or through a file. The
+adapter prefers file-backed delivery, where `ffmpeg` writes a WAV file the
+caller names, because a ten-minute extraction delivered as pipe-encoded PCM
+raised the parent's peak resident memory from about 40 MiB to about 120 MiB,
+while file-backed delivery stayed flat. Byte delivery remains available for
+callers that cannot use the filesystem. The measurements are in the
+[adoption postmortem](postmortems/cuprum-v0-2-0-beta3-adoption.md).
 
 ## 17. Testing and verification
 

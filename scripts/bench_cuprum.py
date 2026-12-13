@@ -122,7 +122,9 @@ def _extract_arguments(source: Path, destination: str) -> list[str]:
     ]
 
 
-def _cuprum_audio(catalogue: ProgramCatalogue, source: Path, destination: Path) -> float:
+def _cuprum_audio(
+    catalogue: ProgramCatalogue, source: Path, destination: Path
+) -> float:
     """Time one Cuprum file-backed extraction."""
     command = sh.make(Program("ffmpeg"), catalogue=catalogue)(
         *_extract_arguments(source, str(destination))
@@ -150,9 +152,7 @@ def _reference_audio(source: Path, destination: Path) -> float:
     return elapsed
 
 
-def _cuprum_audio_pipe(
-    catalogue: ProgramCatalogue, source: Path
-) -> tuple[float, int]:
+def _cuprum_audio_pipe(catalogue: ProgramCatalogue, source: Path) -> tuple[float, int]:
     """Time one Cuprum piped extraction, returning elapsed time and byte count."""
     command = sh.make(Program("ffmpeg"), catalogue=catalogue)(
         "-nostdin",
@@ -275,19 +275,19 @@ def main(argv: cabc.Sequence[str]) -> None:
         raise SystemExit(2)
     catalogue = _catalogue("ffprobe", "ffmpeg")
 
-    print(json.dumps({
-        "metadata": {
-            "source": str(source),
-            "source_bytes": source.stat().st_size,
-            "repetitions": repetitions,
-            "python": sys.version,
-        }
-    }))
+    print(
+        json.dumps({
+            "metadata": {
+                "source": str(source),
+                "source_bytes": source.stat().st_size,
+                "repetitions": repetitions,
+                "python": sys.version,
+            }
+        })
+    )
 
     cuprum_probes = [_cuprum_probe(catalogue, source) for _ in range(repetitions)]
-    reference_probes = [
-        _reference_probe(source) for _ in range(repetitions)
-    ]
+    reference_probes = [_reference_probe(source) for _ in range(repetitions)]
     print(json.dumps(_summary("probe/cuprum", cuprum_probes)))
     print(json.dumps(_summary("probe/subprocess", reference_probes)))
 
@@ -296,8 +296,7 @@ def main(argv: cabc.Sequence[str]) -> None:
     with tempfile.TemporaryDirectory() as directory:
         destination = Path(directory) / "audio.wav"
         cuprum_audio = [
-            _cuprum_audio(catalogue, source, destination)
-            for _ in range(repetitions)
+            _cuprum_audio(catalogue, source, destination) for _ in range(repetitions)
         ]
         reference_audio = [
             _reference_audio(source, destination) for _ in range(repetitions)
@@ -306,29 +305,31 @@ def main(argv: cabc.Sequence[str]) -> None:
     print(json.dumps(_summary("audio-file/subprocess", reference_audio)))
 
     rss_before_pipe = _peak_rss_mib()
-    pipe_runs = [
-        _cuprum_audio_pipe(catalogue, source) for _ in range(repetitions)
-    ]
-    print(json.dumps({
-        **_summary("audio-pipe/cuprum", [run[0] for run in pipe_runs]),
-        "payload_bytes": pipe_runs[0][1],
-        "peak_rss_before_mib": round(rss_before_pipe, 1),
-        "peak_rss_after_mib": round(_peak_rss_mib(), 1),
-    }))
+    pipe_runs = [_cuprum_audio_pipe(catalogue, source) for _ in range(repetitions)]
+    print(
+        json.dumps({
+            **_summary("audio-pipe/cuprum", [run[0] for run in pipe_runs]),
+            "payload_bytes": pipe_runs[0][1],
+            "peak_rss_before_mib": round(rss_before_pipe, 1),
+            "peak_rss_after_mib": round(_peak_rss_mib(), 1),
+        })
+    )
     print(json.dumps({"peak_rss_mib": round(_peak_rss_mib(), 1)}))
 
     cuprum_cancels = [_cuprum_cancel(catalogue, source) for _ in range(repetitions)]
     reference_cancels = [_reference_cancel(source) for _ in range(repetitions)]
-    print(json.dumps({
-        "workload": "cancel",
-        "cuprum_mean_s": round(statistics.mean(c[0] for c in cuprum_cancels), 3),
-        "cuprum_timeouts": sum(1 for c in cuprum_cancels if c[1]),
-        "subprocess_mean_s": round(
-            statistics.mean(c[0] for c in reference_cancels), 3
-        ),
-        "subprocess_timeouts": sum(1 for c in reference_cancels if c[1]),
-        "runs": repetitions,
-    }))
+    print(
+        json.dumps({
+            "workload": "cancel",
+            "cuprum_mean_s": round(statistics.mean(c[0] for c in cuprum_cancels), 3),
+            "cuprum_timeouts": sum(1 for c in cuprum_cancels if c[1]),
+            "subprocess_mean_s": round(
+                statistics.mean(c[0] for c in reference_cancels), 3
+            ),
+            "subprocess_timeouts": sum(1 for c in reference_cancels if c[1]),
+            "runs": repetitions,
+        })
+    )
 
 
 if __name__ == "__main__":

@@ -111,6 +111,8 @@ beatcue-logisphere-design-stage-review.md §4 scenario A and §8 recommended ste
 
 - [ ] 1.3.1. Implement the real-I/O walking skeleton.
   - Requires 1.2.3.
+  - The Cuprum-backed `ffprobe` port is in place (`FfprobeMediaProbe`); the
+    frame-sampler, cue and writer parts of the skeleton remain.
   - Probe a tiny media fixture through the Cuprum-backed `ffprobe` port, sample
     one frame through the frame-sampler port, create one synthetic cue in the
     application layer, and write one WebVTT file through the writer port.
@@ -139,13 +141,17 @@ beatcue-technical-design.md §§7, 13, 16, and 17.
   - See beatcue-technical-design.md §17.
   - Success: Hypothesis can falsify an intentionally invalid time range or
     confidence normalization rule.
-- [ ] 1.4.3. Add CmdMox fixtures for `ffprobe` and `ffmpeg`.
+- [x] 1.4.3. Add CmdMox fixtures for `ffprobe` and `ffmpeg`.
   - Requires 1.2.3.
   - Cover success, missing binary, malformed JSON, no-audio media, and non-zero
     exit status.
   - See beatcue-technical-design.md §§16-18.
   - Success: adapter tests verify the exact command vector without invoking
     real external commands.
+  - Implementation: `tests/test_commands_cuprum.py`,
+    `tests/test_media_ffprobe.py` and `tests/test_media_ffmpeg_audio.py` cover
+    the mocks; `tests/test_media_real_process.py` adds independent checks
+    against the installed tools.
 
 ## 2. First vertical slice: stable cue outputs from the library
 
@@ -222,12 +228,14 @@ This step answers whether BeatCue can establish a trustworthy timeline from
 real media. Its outcome informs every detector that relies on timestamps. See
 beatcue-technical-design.md §§9, 10, 16, and 18.
 
-- [ ] 3.1.1. Implement the Cuprum-backed `ffprobe` media probe adapter.
+- [x] 3.1.1. Implement the Cuprum-backed `ffprobe` media probe adapter.
   - Requires 1.4.3 and 2.1.1.
   - Parse JSON output into domain media metadata and structured diagnostics.
   - See beatcue-technical-design.md §§8, 9, 16, and 18.
   - Success: CmdMox tests cover success, missing binary, malformed JSON, and
     unsupported media without parsing stderr as data.
+  - Implementation: `FfprobeMediaProbe` returns domain `ProbedMedia`; JSON is
+    parsed from stdout only and failures carry the recorded command outcome.
 - [ ] 3.1.2. Implement frame sampling with source timestamps.
   - Requires 3.1.1.
   - Preserve sample timestamps and report partial-read failures explicitly.
