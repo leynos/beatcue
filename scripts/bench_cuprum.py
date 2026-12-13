@@ -48,6 +48,7 @@ from cuprum import (
     Program,
     ProgramCatalogue,
     RunOutputOptions,
+    SafeCmd,
     StdinInput,
     TimeoutExpired,
     sh,
@@ -230,48 +231,70 @@ def _cancel_arguments(source: Path) -> list[str]:
     ]
 
 
-LINES = 500
-LINE_DELAY_S = 0.002
+# A workload large enough that the child would block on a full pipe if the
+# parent did not drain it, so a difference between the fast and slow consumers
+# is evidence of backpressure rather than of a small payload.
+BACKPRESSURE_LINES = 20_000
+LINE_DELAY_S = 0.0005
 
 
-def _cuprum_stream_backpressure(catalogue: ProgramCatalogue) -> dict[str, float]:
-    """Measure whether a slow line consumer throttles a chatty child.
-
-    A child writes ``LINES`` numbered lines as fast as it can. The consumer
-    sleeps ``LINE_DELAY_S`` per line, so a bounded queue must apply
-    backpressure: the run cannot finish faster than the consumer allows. A
-    run that finishes in about ``LINES * LINE_DELAY_S`` seconds was throttled;
-    a run that finishes in the child's own write time buffered the output
-    instead. Both timings are reported so the conclusion is reproducible.
-    """
-    command = sh.make(Program("python"), catalogue=catalogue)(
+def _child_writes_lines(catalogue: ProgramCatalogue) -> SafeCmd:
+    """Return a command that writes many numbered lines as fast as it can."""
+    return sh.make(Program("python"), catalogue=catalogue)(
         "-c",
-        f"import sys\nfor n in range({LINES}): print(n, flush=True)",
+        f"import sys\nfor n in range({BACKPRESSURE_LINES}): print(n, flush=True)",
     )
-    seen = 0
 
-    def _slow(line: object) -> None:
-        """Delay each line so the consumer, not the child, sets the pace."""
-        nonlocal seen
-        seen += 1
-        time.sleep(LINE_DELAY_S)
 
+def _timed_run(command: SafeCmd, on_line: cabc.Callable[[object], None]) -> float:
+    """Run ``command`` with a line observer and return its wall-clock seconds."""
     started = time.perf_counter()
     result = command.run_sync(
         timeout=AUDIO_TIMEOUT,
-        output=RunOutputOptions(capture=True, on_line=_slow),
+        output=RunOutputOptions(capture=True, on_line=on_line),
         stdin=StdinInput(text=""),
     )
     elapsed = time.perf_counter() - started
     _require_success("backpressure/cuprum", ok=result.ok, detail=result.stderr or "")
-    consumer_floor_s = LINES * LINE_DELAY_S
+    return elapsed
+
+
+def _cuprum_stream_backpressure(catalogue: ProgramCatalogue) -> dict[str, object]:
+    """Measure whether a slow consumer throttles a chatty child.
+
+    The same child writes ``BACKPRESSURE_LINES`` lines in two runs: once with a
+    consumer that does nothing, and once with a consumer that sleeps
+    ``LINE_DELAY_S`` per line. If the child is throttled rather than buffered,
+    the slow run takes materially longer than the fast one, proportional to the
+    per-line delay. A buffered implementation would show both runs finishing in
+    about the child's own write time. Reporting both timings, and their ratio,
+    makes the conclusion reproducible without trusting a single number.
+    """
+    seen_fast = 0
+    seen_slow = 0
+
+    def _fast(line: object) -> None:
+        """Count lines without delaying the child."""
+        nonlocal seen_fast
+        seen_fast += 1
+
+    def _slow(line: object) -> None:
+        """Delay each line so the consumer, not the child, sets the pace."""
+        nonlocal seen_slow
+        seen_slow += 1
+        time.sleep(LINE_DELAY_S)
+
+    fast_s = _timed_run(_child_writes_lines(catalogue), _fast)
+    slow_s = _timed_run(_child_writes_lines(catalogue), _slow)
     return {
-        "lines": LINES,
+        "lines": BACKPRESSURE_LINES,
         "line_delay_ms": LINE_DELAY_S * 1000,
-        "consumer_floor_s": round(consumer_floor_s, 3),
-        "elapsed_s": round(elapsed, 3),
-        "throttled": elapsed >= consumer_floor_s * 0.9,
-        "lines_seen": seen,
+        "fast_consumer_s": round(fast_s, 3),
+        "slow_consumer_s": round(slow_s, 3),
+        "slow_over_fast": round(slow_s / fast_s, 2) if fast_s else None,
+        "throttled": slow_s > fast_s * 2,
+        "fast_lines_seen": seen_fast,
+        "slow_lines_seen": seen_slow,
     }
 
 
@@ -392,8 +415,10 @@ def _report_cancel(catalogue: ProgramCatalogue, source: Path, runs: int) -> None
         "workload": "cancel",
         "cuprum_mean_s": round(statistics.mean(c[0] for c in cuprum_cancels), 3),
         "cuprum_timeouts": sum(1 for c in cuprum_cancels if c[1]),
+        "cuprum_samples_s": [round(c[0], 3) for c in cuprum_cancels],
         "subprocess_mean_s": round(statistics.mean(c[0] for c in reference_cancels), 3),
         "subprocess_timeouts": sum(1 for c in reference_cancels if c[1]),
+        "subprocess_samples_s": [round(c[0], 3) for c in reference_cancels],
         "runs": runs,
     })
 

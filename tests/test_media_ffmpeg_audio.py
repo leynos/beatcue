@@ -245,3 +245,26 @@ def test_extract_to_bytes_wraps_a_command_failure(tmp_path: pathlib.Path) -> Non
         extractor.extract_to_bytes(tmp_path / "clip.mp4")
 
     assert excinfo.value.failure is MediaFailure.COMMAND
+
+
+def test_extract_to_file_cleans_up_a_partial_file_when_audio_is_absent(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """A no-audio result removes any partial temporary file it created."""
+    source = tmp_path / "video-only.mp4"
+    created: list[str] = []
+
+    def _write_partial(invocation: Invocation) -> tuple[str, str, int]:
+        """Create a partial temporary file, then report absent audio."""
+        temporary = invocation.args[-1]
+        pathlib.Path(temporary).write_bytes(b"partial")
+        created.append(temporary)
+        return ("", "Output file does not contain any stream", 234)
+
+    cmd_mox.mock("ffmpeg").runs(_write_partial)
+
+    extraction = _extractor().extract_to_file(source, tmp_path / "audio.wav")
+
+    assert extraction.has_audio is False
+    assert created, "the mock should have created a temporary file"
+    assert not pathlib.Path(created[0]).exists()

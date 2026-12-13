@@ -118,6 +118,8 @@ class FfmpegAudioExtractor:
         try:
             outcome = self._run(source, ("-f", "wav", temporary_path))
             if _is_no_audio(outcome):
+                # A partial file can exist even when only audio is missing.
+                _discard(temporary_path)
                 return _no_audio()
             _require_success(outcome, source)
             pathlib.Path(temporary_path).replace(destination)

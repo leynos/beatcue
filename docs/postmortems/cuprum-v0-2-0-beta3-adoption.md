@@ -103,67 +103,59 @@ JSON output), so a reader can judge the distribution and reproduce the
 aggregates. It also measures a slow-consumer backpressure case. Environment:
 24-core Linux, Python 3.15.2 free-threading build, ffmpeg 7.1.5.
 
-The audio-file figures below were measured before the adapter switched to
-atomic temp-file writes (see "Engineering outcomes"); the atomic write adds a
-`mkstemp`/rename per run, so treat the file-backed audio means as a lower bound
-for the current adapter and the piped and probe figures as current.
-
 ### Results
 
-`ffprobe -of json` startup latency, milliseconds per run:
+`ffprobe -of json` startup latency, milliseconds per run (20 runs; raw samples
+in `samples_ms` in the harness output):
 
-| Delivery   | Run | Mean  | Median | Min   | Max   | Std dev |
-| ---------- | --- | ----- | ------ | ----- | ----- | ------- |
-| Cuprum     | 1   | 228.2 | 199.5  | 139.2 | 596.1 | 112.0   |
-| subprocess | 1   | 236.9 | 211.5  | 157.6 | 385.8 | 65.8    |
-| Cuprum     | 2   | 203.5 | 176.2  | 131.2 | 532.7 | 90.9    |
-| subprocess | 2   | 171.2 | 171.7  | 126.9 | 250.9 | 35.0    |
+| Delivery   | Mean  | Median | Min   | Max   | Std dev |
+| ---------- | ----- | ------ | ----- | ----- | ------- |
+| Cuprum     | 215.9 | 181.6  | 147.5 | 531.6 | 88.5    |
+| subprocess | 144.3 | 127.4  | 113.4 | 251.3 | 39.9    |
 
-The two implementations are indistinguishable within run-to-run variance; the
-overhead is dominated by `ffprobe` process startup, not by Cuprum.
+Cuprum's median is slightly higher and its tail is wider, but both are
+dominated by `ffprobe` process startup; the difference is small against the
+150–500 ms spread in both distributions.
 
-`ffmpeg` audio extraction to normalized mono, milliseconds per run:
+`ffmpeg` audio extraction to normalized mono, milliseconds per run (20 runs):
 
-| Delivery                | Run | Mean   | Median | Std dev |
-| ----------------------- | --- | ------ | ------ | ------- |
-| Cuprum, file-backed     | 1   | 1068.4 | 964.8  | 343.0   |
-| subprocess, file-backed | 1   | 929.5  | 896.6  | 177.8   |
-| Cuprum, file-backed     | 2   | 668.3  | 620.1  | 147.3   |
-| subprocess, file-backed | 2   | 687.8  | 648.1  | 116.0   |
-| Cuprum, piped           | 1   | 883.0  | 871.0  | 207.0   |
-| Cuprum, piped           | 2   | 666.6  | 625.2  | 154.5   |
+| Delivery                | Mean  | Median | Min   | Max    | Std dev |
+| ----------------------- | ----- | ------ | ----- | ------ | ------- |
+| Cuprum, file-backed     | 813.8 | 799.5  | 528.7 | 1179.6 | 195.2   |
+| subprocess, file-backed | 698.8 | 663.9  | 562.3 | 1301.6 | 163.0   |
+| Cuprum, piped           | 853.1 | 807.5  | 525.8 | 1203.2 | 170.9   |
 
-Extraction is CPU-bound in `ffmpeg`, so Cuprum's contribution is invisible in
-the noise. The first file-backed run for Cuprum is the slow one in both tables;
-that pattern is the host warming, not Cuprum, because the identical second run
-is level with the reference. The raw per-run distributions are wide (standard
-deviations of 100–300 ms) and are reported in the harness output; the medians
-are the more stable comparison.
-
-Slow-consumer backpressure, measured by `_cuprum_stream_backpressure`: a child
-prints 500 lines as fast as it can while the consumer sleeps 2 ms per line. The
-consumer floor is 1.0 s; the measured run took 1.05–1.06 s with all 500 lines
-delivered, so Cuprum throttled the child rather than buffering the output. This
-is a single-case check, not a sweep of queue bounds.
+The distributions overlap heavily; extraction is CPU-bound in `ffmpeg`, and the
+file-backed Cuprum route includes the atomic temp-file write described below.
+Piped and file-backed delivery are within noise of each other.
 
 Peak resident memory (MiB, whole harness):
 
 | Scenario                                            | Peak RSS    |
 | --------------------------------------------------- | ----------- |
-| Probe and file-backed extraction only               | 38.3        |
-| After piped extraction of a 19,200,116-byte payload | 117.5–122.3 |
+| Probe and file-backed extraction only               | ~38         |
+| After piped extraction of a 19,200,116-byte payload | 108.5–124.1 |
 
 This is the one material finding. Piped delivery holds the whole payload in the
 parent's heap; file-backed delivery keeps the parent flat. For a ten-minute
 clip the payload is about 19 MB of PCM; for a longer clip it grows linearly,
 which is why the adapter prefers file-backed delivery.
 
+Slow-consumer backpressure, measured by `_cuprum_stream_backpressure`: the same
+child writes 20,000 lines twice, once to a no-op observer and once to an
+observer that sleeps 0.5 ms per line. The fast run finishes in 0.11 s; the slow
+run takes 11.6 s, a ratio of about 105. Both runs deliver all 20,000 lines. A
+buffered implementation would show the slow run finishing in about the child's
+own write time, so the ratio is direct evidence that Cuprum throttles the child
+through a bounded queue rather than buffering its output. This is one queue
+configuration, not a sweep of queue bounds.
+
 Cancellation of a long extraction, seconds to return after a 1.0 s deadline:
 
-| Implementation | Mean        | Timeouts observed |
-| -------------- | ----------- | ----------------- |
-| Cuprum         | 1.47 / 1.40 | 20 / 20           |
-| subprocess     | 1.02 / 1.02 | 20 / 20           |
+| Implementation | Mean | Timeouts observed |
+| -------------- | ---- | ----------------- |
+| Cuprum         | 1.45 | 20 / 20           |
+| subprocess     | 1.02 | 20 / 20           |
 
 Cuprum returns about 0.4 s after the deadline in every run. Varying
 `cancel_grace` from 0.5 s to 0.05 s moved the mean from 1.47 s to 1.38 s, so
