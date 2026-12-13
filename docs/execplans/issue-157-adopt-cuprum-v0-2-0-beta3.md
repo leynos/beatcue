@@ -113,4 +113,6 @@ findings have been addressed across several commits, and its pre-merge checks
 are being worked through (real-process `cwd` test, property tests for the
 duration invariant, domain-owned media errors, and this plan update).
 
-Remaining: CodeRabbit formal review and merge.
+Remaining: CodeRabbit's formal review is paused after a reviewed-commit limit; a
+`resume` request is queued through `comenq`, and a final approval request is
+posted. The PR is mergeable with its only required check (`lint-test`) green.
