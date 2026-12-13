@@ -95,6 +95,7 @@ Employ Cyclopts when a script requires parameters, particularly under CI with
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Optional, Annotated
 
@@ -134,7 +135,7 @@ def main(
     build_dir = (outdir or (project_root / "dist")) / name
 
     if dry_run:
-        print({
+        print(json.dumps({
             "name": name,
             "version": version,
             "target": target,
@@ -143,7 +144,7 @@ def main(
             "deb_depends": deb_depends,
             "rpm_depends": rpm_depends,
             "build_dir": str(build_dir),
-        })
+        }))
         return
 
     build_dir.mkdir(parents=True, exist_ok=True)
@@ -505,6 +506,7 @@ except FileNotFoundError:
 # ///
 
 from __future__ import annotations
+import json
 from pathlib import Path
 from typing import Optional, Annotated
 
@@ -539,12 +541,12 @@ def main(
         if not result.ok:
             raise SystemExit(result.exit_code)
 
-    print({
+    print(json.dumps({
         "bin_name": bin_name,
         "version": version,
         "formats": formats or [],
         "dist": str(dist),
-    })
+    }))
 
 
 if __name__ == "__main__":

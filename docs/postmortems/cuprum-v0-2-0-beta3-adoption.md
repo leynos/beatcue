@@ -267,18 +267,21 @@ the caller supplies stdin.
 
 Code added (excluding generated documentation and the lockfile):
 
-| Area                                         | Approximate lines |
-| -------------------------------------------- | ----------------- |
-| Domain ports, media values and errors        | ~340              |
-| Cuprum adapter, catalogue and media adapters | ~640              |
-| Composition root                             | ~68               |
-| Tests (CmdMox and real process)              | ~570              |
-| Benchmark harness and clip generator         | ~230              |
+| Area                                         | Lines added |
+| -------------------------------------------- | ----------- |
+| Domain ports, media values and errors        | 344         |
+| Cuprum adapter, catalogue and media adapters | 885         |
+| Composition root                             | 68          |
+| Tests (CmdMox and real process)              | 646         |
+| Benchmark harness and clip generator         | 391         |
 
-Code removed: none. The production package launched no external commands before
-this change, so there was no superseded process-management code to delete. The
-one dependency change is the Cuprum pin itself; no new process-management
-dependency was introduced.
+These are `git diff --numstat` totals between the baseline commit and the
+adoption branch, excluding generated documentation and the lockfile.
+
+Code removed: two lines. The production package launched no external commands
+before this change, so there was no superseded process-management code to
+delete. The one dependency change is the Cuprum pin itself; no new
+process-management dependency was introduced.
 
 `make .deps` now prepares the `core` extra as well as the `dev` group, because
 the adapters import Cuprum and the gate must exercise the real dependency

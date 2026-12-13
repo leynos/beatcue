@@ -23,9 +23,13 @@ class MediaStreamKind(enum.StrEnum):
 
 
 class ProbedStream(typ.NamedTuple):
-    """One elementary stream reported by `ffprobe`."""
+    """One elementary stream reported by `ffprobe`.
 
-    index: int
+    The field is ``stream_index`` rather than ``index`` because a tuple already
+    has an ``index`` method, and a NamedTuple field of that name would shadow it.
+    """
+
+    stream_index: int
     kind: MediaStreamKind
     codec_name: str
     duration_seconds: float | None

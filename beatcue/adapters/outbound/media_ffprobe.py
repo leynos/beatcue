@@ -216,7 +216,7 @@ def _stream(entry: cabc.Mapping[str, object]) -> ProbedStream:
     """Convert one `ffprobe` stream entry to a domain value."""
     codec_type = str(entry.get("codec_type", ""))
     return ProbedStream(
-        index=int(typ.cast("int", entry.get("index", -1))),
+        stream_index=int(typ.cast("int", entry.get("index", -1))),
         kind=_STREAM_KINDS.get(codec_type, MediaStreamKind.OTHER),
         codec_name=str(entry.get("codec_name", "")),
         duration_seconds=_optional_float(entry.get("duration")),

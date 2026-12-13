@@ -64,6 +64,7 @@ def test_probe_parses_json_from_stdout(cmd_mox: CmdMox, tmp_path: pathlib.Path) 
     assert media.video_stream.width == 1920
     assert media.video_stream.height == 1080
     assert media.streams[1].kind is MediaStreamKind.AUDIO
+    assert media.streams[1].stream_index == 1
     assert media.streams[1].sample_rate_hz == 48_000
 
 
