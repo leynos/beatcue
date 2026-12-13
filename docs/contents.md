@@ -38,6 +38,12 @@ right source of truth for use, maintenance, design, and planning work.
 - [Cuprum command runner adoption](cuprum-adoption.md) - Provenance, tag and
   digest verification, and how the vendored guides were imported.
 
+## Postmortems
+
+- [Cuprum v0.2.0-beta3 adoption](postmortems/cuprum-v0-2-0-beta3-adoption.md) -
+  Documentation, performance, API flexibility and ergonomics findings from the
+  command-runner adoption, with measurements and upstream recommendations.
+
 ## Decision records
 
 - [ADR 0001: Colourgram domain boundary](
