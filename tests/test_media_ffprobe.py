@@ -14,9 +14,9 @@ import typing as typ
 import pytest
 
 from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
-from beatcue.adapters.outbound.media_errors import MediaFailure, MediaProbeError
 from beatcue.adapters.outbound.media_ffprobe import FfprobeMediaProbe
 from beatcue.domain.media import MediaStreamKind
+from beatcue.domain.media_errors import MediaFailure, MediaProbeError
 
 if typ.TYPE_CHECKING:
     import pathlib

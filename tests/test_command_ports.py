@@ -20,11 +20,11 @@ from beatcue.adapters.outbound.commands_catalogue import (
     FFPROBE,
     build_catalogue,
 )
-from beatcue.adapters.outbound.media_errors import MediaProbeError
 from beatcue.adapters.outbound.media_ffmpeg_audio import FfmpegAudioExtractor
 from beatcue.adapters.outbound.media_ffprobe import FfprobeMediaProbe
 from beatcue.config.compose import compose_media_adapters
 from beatcue.domain.command_errors import CommandTimeoutError
+from beatcue.domain.media_errors import MediaProbeError
 from beatcue.domain.ports import (
     AudioExtractor,
     BytesCommandOutcome,

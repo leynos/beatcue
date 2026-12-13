@@ -37,12 +37,12 @@ import os
 import pathlib
 import tempfile
 
-from beatcue.adapters.outbound.media_errors import (
+from beatcue.domain.command_errors import CommandError
+from beatcue.domain.media_errors import (
     AudioExtractionError,
     FailureDetail,
     MediaFailure,
 )
-from beatcue.domain.command_errors import CommandError
 from beatcue.domain.ports import (
     AudioExtraction,
     BytesCommandOutcome,

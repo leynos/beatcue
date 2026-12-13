@@ -14,15 +14,16 @@ the catalogued program name and the executable path actually executed.
 from __future__ import annotations
 
 import json
+import math
 import typing as typ
 
-from beatcue.adapters.outbound.media_errors import (
+from beatcue.domain.command_errors import CommandError
+from beatcue.domain.media import MediaStreamKind, ProbedMedia, ProbedStream
+from beatcue.domain.media_errors import (
     FailureDetail,
     MediaFailure,
     MediaProbeError,
 )
-from beatcue.domain.command_errors import CommandError
-from beatcue.domain.media import MediaStreamKind, ProbedMedia, ProbedStream
 from beatcue.domain.ports import CommandOutcome, CommandRequest, CommandRunner
 
 if typ.TYPE_CHECKING:
@@ -191,6 +192,48 @@ def _document(
     return typ.cast("cabc.Mapping[str, object]", document)
 
 
+def parse_duration(value: object) -> float:
+    """Validate one probed duration value.
+
+    A probed duration must be finite and strictly positive, because every later
+    cue range is bounded by it. This pure helper is the one place that decides
+    that, so the property tests can exercise it over the whole input space.
+
+    Parameters
+    ----------
+    value:
+        The raw ``duration`` value from `ffprobe`, a string in JSON.
+
+    Returns
+    -------
+    float
+        The validated duration in seconds.
+
+    Raises
+    ------
+    ValueError
+        If the value is missing, unparseable, non-finite, or not positive.
+
+    Examples
+    --------
+    >>> parse_duration("12.5")
+    12.5
+    >>> parse_duration("0")
+    Traceback (most recent call last):
+    ...
+    ValueError: duration must be finite and positive, got 0.0
+    """
+    try:
+        duration = float(typ.cast("str", value))
+    except (TypeError, ValueError) as exc:
+        msg = f"duration is not a number: {value!r}"
+        raise ValueError(msg) from exc
+    if not math.isfinite(duration) or duration <= 0:
+        msg = f"duration must be finite and positive, got {duration!r}"
+        raise ValueError(msg)
+    return duration
+
+
 def _duration(
     format_section: cabc.Mapping[str, object],
     source: pathlib.Path,
@@ -198,18 +241,17 @@ def _duration(
 ) -> float:
     """Return the container duration, or raise a probe error."""
     try:
-        duration = float(typ.cast("str", format_section.get("duration")))
-    except (TypeError, ValueError) as exc:
+        return parse_duration(format_section.get("duration"))
+    except ValueError as exc:
+        failure = (
+            MediaFailure.MISSING_DURATION
+            if "not a number" in str(exc)
+            else MediaFailure.NON_POSITIVE_DURATION
+        )
         raise MediaProbeError(
-            MediaFailure.MISSING_DURATION,
+            failure,
             FailureDetail(PROGRAM, source=source, outcome=outcome, cause=exc),
         ) from exc
-    if duration <= 0:
-        raise MediaProbeError(
-            MediaFailure.NON_POSITIVE_DURATION,
-            FailureDetail(PROGRAM, source=source, outcome=outcome),
-        )
-    return duration
 
 
 def _stream(

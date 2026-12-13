@@ -134,7 +134,13 @@ class MediaProbe(typ.Protocol):
     """Return the media facts BeatCue needs from one source path."""
 
     def probe(self, source: pathlib.Path) -> ProbedMedia:
-        """Describe ``source`` or raise a probe error."""
+        """Describe ``source``.
+
+        Raises
+        ------
+        beatcue.domain.media_errors.MediaProbeError
+            If the tool is missing, fails, or returns an unusable document.
+        """
         ...
 
 
@@ -161,9 +167,23 @@ class AudioExtractor(typ.Protocol):
     def extract_to_file(
         self, source: pathlib.Path, destination: pathlib.Path
     ) -> AudioExtraction:
-        """Write normalized mono audio to ``destination``."""
+        """Write normalized mono audio to ``destination`` atomically.
+
+        Raises
+        ------
+        beatcue.domain.media_errors.AudioExtractionError
+            If the tool is missing or fails for a reason other than absent
+            audio. Absent audio is reported as ``AudioExtraction(has_audio=False)``.
+        """
         ...
 
     def extract_to_bytes(self, source: pathlib.Path) -> AudioExtraction:
-        """Return normalized mono audio as raw PCM bytes."""
+        """Return normalized mono audio as raw PCM bytes.
+
+        Raises
+        ------
+        beatcue.domain.media_errors.AudioExtractionError
+            If the tool is missing or fails for a reason other than absent
+            audio.
+        """
         ...

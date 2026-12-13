@@ -14,7 +14,6 @@ import typing as typ
 import pytest
 
 from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
-from beatcue.adapters.outbound.media_errors import MediaFailure
 from beatcue.adapters.outbound.media_ffmpeg_audio import (
     TARGET_CHANNELS,
     TARGET_SAMPLE_RATE_HZ,
@@ -22,6 +21,7 @@ from beatcue.adapters.outbound.media_ffmpeg_audio import (
     FfmpegAudioExtractor,
 )
 from beatcue.domain.command_errors import ExecutableNotFoundError
+from beatcue.domain.media_errors import MediaFailure
 
 if typ.TYPE_CHECKING:
     from cmd_mox import CmdMox

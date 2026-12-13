@@ -1,9 +1,13 @@
-"""Failure types for the media adapters.
+"""Domain-owned failure types for media probing and audio extraction.
 
 Each failure names *what* went wrong structurally, so the message is built in
 one place and callers can branch on the failure kind without parsing text.
 The failed command outcome travels with the error whenever the command ran, so
 the application layer can build a diagnostic without re-running the tool.
+
+These types live in the domain so the ``MediaProbe`` and ``AudioExtractor``
+ports can raise them without leaking an adapter-owned type across the
+boundary. Adapters construct them; application code catches them.
 """
 
 from __future__ import annotations

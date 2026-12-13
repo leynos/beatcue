@@ -3,7 +3,7 @@
 These tests replace `ffprobe` and `ffmpeg` with CmdMox shims, so they verify
 the exact argument vector BeatCue builds without running a real media tool.
 Real-process behaviour is covered separately in
-``test_commands_cuprum_real_process.py``, so the mocks and the tool never
+``test_media_real_process.py``, so the mocks and the tool never
 merely validate one another.
 
 CmdMox intercepts commands through a shim found on `PATH`. The runner closes

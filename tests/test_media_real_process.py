@@ -21,13 +21,14 @@ import pytest
 from conftest import requires_real_media_tools
 
 from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
-from beatcue.adapters.outbound.media_errors import MediaProbeError
 from beatcue.adapters.outbound.media_ffmpeg_audio import (
     TARGET_SAMPLE_RATE_HZ,
     FfmpegAudioExtractor,
 )
 from beatcue.adapters.outbound.media_ffprobe import FfprobeMediaProbe
 from beatcue.domain.media import MediaStreamKind
+from beatcue.domain.media_errors import MediaProbeError
+from beatcue.domain.ports import CommandRequest
 
 if typ.TYPE_CHECKING:
     import pathlib
@@ -113,3 +114,36 @@ def test_extract_reports_no_audio_as_a_diagnostic(
     assert extraction.has_audio is False
     assert extraction.path is None
     assert not (tmp_path / "audio.wav").exists()
+
+
+def test_runner_runs_in_the_requested_working_directory(
+    clip_with_audio: pathlib.Path, tmp_path: pathlib.Path
+) -> None:
+    """A real child resolves relative paths against ``request.cwd``."""
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    output = workdir / "out.wav"
+    outcome = CuprumCommandRunner().run(
+        CommandRequest(
+            program="ffmpeg",
+            argv=(
+                "-nostdin",
+                "-v",
+                "error",
+                "-n",
+                "-i",
+                str(clip_with_audio),
+                "-vn",
+                "-f",
+                "wav",
+                "out.wav",
+            ),
+            timeout_seconds=30.0,
+            cwd=workdir,
+        )
+    )
+
+    assert outcome.succeeded, outcome.stderr
+    assert output.exists()
+    assert output.stat().st_size > 0
+    assert outcome.cwd == workdir

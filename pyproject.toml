@@ -520,6 +520,7 @@ name = [
     "_is_no_audio",
     "_discard",
     "_stream_index",
+    "parse_duration",
     "_as_text_outcome",
     "_request",
     "_run",

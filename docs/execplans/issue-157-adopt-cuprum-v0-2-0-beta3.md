@@ -98,8 +98,8 @@ exit, and by real-process tests against real `ffprobe` and `ffmpeg`.
       cancellation teardown; recorded them in the postmortem.
 - [x] Updated the technical design, developers' guide, roadmap, AGENTS.md and
       documentation index.
-- [ ] Scripting standards rewrite in progress (delegated).
-- [ ] Push and draft PR.
+- [x] Rewrote the scripting standards around Cuprum.
+- [x] Pushed the draft PR and took it to ready after review.
 
 ## Measured findings (for the postmortem and PR)
 
@@ -114,8 +114,13 @@ exit, and by real-process tests against real `ffprobe` and `ffmpeg`.
 
 ## Delivery status
 
-Draft PR: <https://github.com/leynos/beatcue/pull/158> (issue #157). Head at
-first publication: `34cc15d`.
+PR: <https://github.com/leynos/beatcue/pull/158> (issue #157).
 
-Remaining at time of writing: hosted CI result, CodeRabbit review, readiness
-and merge.
+Progress: dependencies pinned, guides vendored, adapters and composition root
+implemented, CmdMox and real-process tests added, performance measured and the
+postmortem written. The PR is ready for review; CodeRabbit's assessment
+findings have been addressed across several commits, and its pre-merge checks
+are being worked through (real-process `cwd` test, property tests for the
+duration invariant, domain-owned media errors, and this plan update).
+
+Remaining: CodeRabbit formal review and merge.
