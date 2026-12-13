@@ -47,6 +47,10 @@ local links, and preserves code fences, inline code, footnotes and HTML
 comments. Re-run the same command against a newer tag to refresh; do not edit
 the generated files by hand.
 
+Reproducibility was verified by running the same command a second time into a
+scratch directory and diffing the result: both files are byte-for-byte
+identical to the committed copies.
+
 ## Where this document sits in the documentation set
 
 Repository-owned guidance about how BeatCue *uses* Cuprum lives in
