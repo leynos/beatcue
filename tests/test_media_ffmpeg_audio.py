@@ -268,3 +268,36 @@ def test_extract_to_file_cleans_up_a_partial_file_when_audio_is_absent(
     assert extraction.has_audio is False
     assert created, "the mock should have created a temporary file"
     assert not pathlib.Path(created[0]).exists()
+
+
+def test_extract_does_not_mistake_a_filename_for_absent_audio(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """A file named after the diagnostic phrase is not treated as no-audio."""
+    cmd_mox.mock("ffmpeg").returns(
+        stderr=(
+            "Error opening output file does not contain any stream.mp4.\n"
+            "Error opening output files: Invalid argument\n"
+        ),
+        exit_code=1,
+    )
+
+    with pytest.raises(AudioExtractionError):
+        _extractor().extract_to_bytes(tmp_path / "does not contain any stream.mp4")
+
+
+def test_extract_recognises_the_context_tagged_diagnostic(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """Ffmpeg's real, context-tagged diagnostic is still recognised."""
+    cmd_mox.mock("ffmpeg").returns(
+        stderr=(
+            "[out#0/wav @ 0x55] Output file does not contain any stream\n"
+            "Error opening output file x.wav.\n"
+        ),
+        exit_code=1,
+    )
+
+    extraction = _extractor().extract_to_bytes(tmp_path / "clip.mp4")
+
+    assert extraction.has_audio is False

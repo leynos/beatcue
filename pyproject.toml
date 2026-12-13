@@ -494,20 +494,27 @@ build-backend = "hatchling.build"
 # adapters. Roadmap items 1.3.1, 3.1.1 and 3.1.3 build their services on the
 # objects it returns, so the adapters it constructs are live even though no
 # command-line entry point calls it yet.
+# The command and media adapters are a library surface with no in-repository
+# caller yet: the CLIs and analysis services that will call them are roadmap
+# items 1.3.1, 3.1.1 and 3.1.3 and do not exist. The dead-code gate cannot see
+# an intended future caller, so without these rules it reports the whole new
+# surface as unused. Each rule is scoped to the port method that implements a
+# domain protocol, and the rules are removed when roadmap 1.3.1 wires a real
+# caller. They are not a blanket allow-list.
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
 parent = { name = "CuprumCommandRunner" }
-reason = "Implements the domain CommandRunner port; application services call run() and run_bytes() through the composition root."
+reason = "Implements the domain CommandRunner protocol. No caller exists in this repository yet; roadmap 1.3.1 adds the first."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
 parent = { name = "FfprobeMediaProbe" }
-reason = "Implements the domain MediaProbe port; the application calls probe() through the composition root."
+reason = "Implements the domain MediaProbe protocol. No caller exists in this repository yet; roadmap 3.1.1 and 1.3.1 add the first."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "method"
 parent = { name = "FfmpegAudioExtractor" }
-reason = "Implements the domain AudioExtractor port; the application calls extract_to_file() and extract_to_bytes() through the composition root."
+reason = "Implements the domain AudioExtractor protocol. No caller exists in this repository yet; roadmap 3.1.3 adds the first."
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "function"
@@ -539,5 +546,5 @@ module = [
     "beatcue.adapters.outbound.media_ffmpeg_audio",
     "beatcue.config.compose",
 ]
-reason = "Module-private helpers of the port adapters. They are reached only from the entry-point methods above, which the reference graph does not traverse into, so each reads as unreferenced."
+reason = "Module-private helpers of the port adapters and the composition root. They are reached only from the protocol methods above, which the reference graph does not traverse into because no real caller exists yet, so each reads as unreferenced. Removed when roadmap 1.3.1 adds a caller."
 

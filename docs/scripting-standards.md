@@ -607,7 +607,14 @@ pytest_plugins = ("cmd_mox.pytest_plugin",)
 
 ```python
 import pytest
-from cuprum import ExecutionContext, Program, ProgramCatalogue, scoped, sh
+from cuprum import (
+    ExecutionContext,
+    Program,
+    ProgramCatalogue,
+    StdinInput,
+    scoped,
+    sh,
+)
 
 GIT = Program("git")
 CATALOGUE = ProgramCatalogue.from_programs(GIT, name="git-tests")
@@ -621,8 +628,12 @@ def test_git_tag_happy_path(cmd_mox, tmp_path):
     # Run the code under test while shims are active
     cmd_mox.replay()
     with scoped(catalogue=CATALOGUE):
+        # Always supply stdin: with no source Cuprum inherits the test
+        # process's input, and a CmdMox shim reading stdin would block until
+        # the deadline instead of reporting its invocation.
         result = sh.make(GIT)("tag", "v1.2.3").run_sync(
-            context=ExecutionContext(cwd=tmp_path)
+            context=ExecutionContext(cwd=tmp_path),
+            stdin=StdinInput(text=""),
         )
     cmd_mox.verify()
     assert result.ok
@@ -634,8 +645,12 @@ def test_git_tag_failure_surface_error(cmd_mox, tmp_path):
 
     cmd_mox.replay()
     with scoped(catalogue=CATALOGUE):
+        # Always supply stdin: with no source Cuprum inherits the test
+        # process's input, and a CmdMox shim reading stdin would block until
+        # the deadline instead of reporting its invocation.
         result = sh.make(GIT)("tag", "v1.2.3").run_sync(
-            context=ExecutionContext(cwd=tmp_path)
+            context=ExecutionContext(cwd=tmp_path),
+            stdin=StdinInput(text=""),
         )
     cmd_mox.verify()
 

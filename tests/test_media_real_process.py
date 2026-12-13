@@ -13,6 +13,7 @@ deterministic and needs no committed binary.
 from __future__ import annotations
 
 import typing as typ
+import wave
 
 import pytest
 
@@ -98,9 +99,11 @@ def test_extract_to_bytes_matches_file_backed_duration(
     assert piped.payload is not None
     # Raw s16le mono at 16 kHz: two bytes per sample.
     piped_seconds = len(piped.payload) / (TARGET_SAMPLE_RATE_HZ * 2)
-    wav_bytes = file_extraction.path.stat().st_size
-    assert piped_seconds > 0
-    assert wav_bytes > len(piped.payload)
+    with wave.open(str(file_extraction.path), "rb") as handle:
+        wav_seconds = handle.getnframes() / handle.getframerate()
+    # The two routes decode the same stream, so their durations must agree to
+    # within a frame; comparing mere "non-empty" would accept any mismatch.
+    assert piped_seconds == pytest.approx(wav_seconds, abs=0.05)
 
 
 def test_extract_reports_no_audio_as_a_diagnostic(

@@ -54,13 +54,13 @@ exit, and by real-process tests against real `ffprobe` and `ffmpeg`.
 - [x] Recorded the baseline revision `c59bd5ed` and dependency versions.
 - [x] Vendored both guides at the tag via `vendor_tagged_guides_cli.py`.
 - [x] Pinned `cuprum==0.2.0b3`, regenerated `uv.lock`, updated the wiring test.
-- [ ] Implement the `CommandRunner` port and Cuprum adapter.
-- [ ] Add CmdMox fixtures and real-process tests.
-- [ ] Measure representative workloads (ffprobe startup, ffmpeg throughput,
-      cancellation teardown, piped vs file-backed delivery).
-- [ ] Update documentation (scripting standards, AGENTS, indexes, design).
-- [ ] Write the postmortem and raise/link upstream findings.
-- [ ] Push and open a draft PR; shepherd to merge.
+- [x] Implement the `CommandRunner` port and Cuprum adapter.
+- [x] Add CmdMox fixtures and real-process tests.
+- [x] Measure representative workloads (ffprobe startup, ffmpeg throughput,
+      cancellation teardown, piped vs file-backed delivery, backpressure).
+- [x] Update documentation (scripting standards, AGENTS, indexes, design).
+- [x] Write the postmortem and raise/link upstream findings.
+- [ ] Address reviewers' findings and merge (in progress).
 
 ## Surprises & Discoveries
 
@@ -88,27 +88,17 @@ exit, and by real-process tests against real `ffprobe` and `ffmpeg`.
 
 (to be completed)
 
-## Progress update
-
-- [x] Implemented `CommandRunner`, `MediaProbe` and `AudioExtractor` ports and
-      their Cuprum-backed adapters; composition root in
-      `beatcue/config/compose.py`.
-- [x] Added CmdMox contract tests and independent real-process tests.
-- [x] Measured probe latency, extraction throughput, piped-vs-file memory and
-      cancellation teardown; recorded them in the postmortem.
-- [x] Updated the technical design, developers' guide, roadmap, AGENTS.md and
-      documentation index.
-- [x] Rewrote the scripting standards around Cuprum.
-- [x] Pushed the draft PR and took it to ready after review.
-
 ## Measured findings (for the postmortem and PR)
 
-- Probe latency: Cuprum and plain `subprocess` are indistinguishable within
-  run-to-run variance (~170-230 ms mean, dominated by `ffprobe` startup).
+- Probe latency: both are dominated by `ffprobe` startup (~144-216 ms mean);
+  Cuprum's median is slightly higher and its tail wider, within the spread.
 - Extraction: within noise; CPU-bound in `ffmpeg`.
 - Memory: piped delivery of 19.2 MB PCM raises peak RSS from ~38 MiB to
   ~120 MiB; file-backed delivery stays flat. This decided the audio adapter
   default.
+- Backpressure: with a 500,000-line payload, the child's own write time rises
+  from 1.8 s to 50.4 s under a slow consumer, proving Cuprum throttles rather
+  than buffers. A 20,000-line payload did not, because it fits the buffers.
 - Cancellation: Cuprum returns ~0.4 s after the deadline; lowering
   `cancel_grace` did not remove it, matching the documented cleanup allowance.
 

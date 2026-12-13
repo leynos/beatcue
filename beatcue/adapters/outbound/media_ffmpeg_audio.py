@@ -35,6 +35,7 @@ from __future__ import annotations
 import contextlib
 import os
 import pathlib
+import re
 import tempfile
 
 from beatcue.domain.command_errors import CommandError
@@ -57,9 +58,15 @@ TARGET_SAMPLE_RATE_HZ = 16_000
 TARGET_CHANNELS = 1
 SAMPLE_FORMAT = "s16le"
 
-# `ffmpeg` reports an input with no audio stream with this text and a non-zero
-# exit. It is the only non-zero exit the adapter treats as a diagnostic.
-_NO_AUDIO_MARKER = "does not contain any stream"
+# `ffmpeg` reports an input with no audio stream on a line of its own, as
+# "[<muxer> @ <addr>] Output file does not contain any stream". Matching the
+# whole line, with or without the leading context tag, keeps a *file name* that
+# happens to contain the phrase from being mistaken for the diagnostic: a name
+# appears in "Error opening output file <name>", which this pattern rejects.
+_NO_AUDIO_PATTERN = re.compile(
+    r"^(?:\[[^\]]*\]\s*)?Output file .*does not contain any stream\.?$",
+    re.MULTILINE,
+)
 
 
 class FfmpegAudioExtractor:
@@ -253,7 +260,7 @@ def _is_no_audio(outcome: CommandOutcome | BytesCommandOutcome) -> bool:
     stderr = outcome.stderr
     if isinstance(stderr, bytes):
         stderr = stderr.decode("utf-8", errors="replace")
-    return _NO_AUDIO_MARKER in stderr
+    return _NO_AUDIO_PATTERN.search(stderr) is not None
 
 
 def _discard(path: str) -> None:

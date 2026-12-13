@@ -234,68 +234,138 @@ def _cancel_arguments(source: Path) -> list[str]:
 # A workload large enough that the child would block on a full pipe if the
 # parent did not drain it, so a difference between the fast and slow consumers
 # is evidence of backpressure rather than of a small payload.
-BACKPRESSURE_LINES = 20_000
-LINE_DELAY_S = 0.0005
+# The line count is chosen so the payload exceeds what an OS pipe plus Cuprum's
+# per-stream queue can absorb: below that size the child finishes while the
+# parent drains buffered lines, which is not backpressure. Measured during
+# adoption: 20,000 lines let the child finish in ~0.2 s regardless of consumer
+# speed, while 500,000 lines block the child until the consumer catches up.
+BACKPRESSURE_LINES = 500_000
+LINE_DELAY_S = 0.00002
+# A child at least this much slower under a slow consumer is being throttled.
+THROTTLE_SLOWDOWN = 3.0
 
 
-def _child_writes_lines(catalogue: ProgramCatalogue) -> SafeCmd:
-    """Return a command that writes many numbered lines as fast as it can."""
-    return sh.make(Program("python"), catalogue=catalogue)(
-        "-c",
-        f"import sys\nfor n in range({BACKPRESSURE_LINES}): print(n, flush=True)",
+def _child_writes_lines(catalogue: ProgramCatalogue, marker: Path) -> SafeCmd:
+    """Return a command that writes many lines, then records its finish time.
+
+    The child stamps the wall-clock time at which it stopped writing into
+    ``marker``. Comparing that stamp with the parent's own start time shows
+    whether the child was blocked until the consumer caught up (throttled) or
+    finished early while the parent drained buffered lines.
+    """
+    script = (
+        "import sys, time, pathlib\n"
+        f"for n in range({BACKPRESSURE_LINES}): print(n, flush=True)\n"
+        f"pathlib.Path({str(marker)!r}).write_text(str(time.time()))"
     )
+    return sh.make(Program("python"), catalogue=catalogue)("-c", script)
 
 
-def _timed_run(command: SafeCmd, on_line: cabc.Callable[[object], None]) -> float:
-    """Run ``command`` with a line observer and return its wall-clock seconds."""
-    started = time.perf_counter()
+def _timed_run(
+    catalogue: ProgramCatalogue,
+    marker: Path,
+    on_line: cabc.Callable[[object], None],
+) -> dict[str, float | int | None]:
+    """Run the line-writing child with an observer and measure both timings.
+
+    Returns the total run time, the time from start to the child's own recorded
+    finish, and how many lines the observer saw.
+    """
+    seen = 0
+
+    def _observe(line: object) -> None:
+        """Count lines and apply the caller's per-line delay, if any."""
+        nonlocal seen
+        seen += 1
+        on_line(line)
+
+    started = time.time()
+    result = _run_timed(catalogue, marker, _observe, started)
+    total_s = result["total_s"]
+    child_finish_s = _child_finish_after(marker, started)
+    return {
+        "total_s": total_s,
+        "child_finish_s": child_finish_s,
+        "lines_seen": seen,
+    }
+
+
+def _run_timed(
+    catalogue: ProgramCatalogue,
+    marker: Path,
+    observer: cabc.Callable[[object], None],
+    started: float,
+) -> dict[str, float]:
+    """Run the child and return its wall-clock duration."""
+    command = _child_writes_lines(catalogue, marker)
     result = command.run_sync(
         timeout=AUDIO_TIMEOUT,
-        output=RunOutputOptions(capture=True, on_line=on_line),
+        output=RunOutputOptions(capture=True, on_line=observer),
         stdin=StdinInput(text=""),
     )
-    elapsed = time.perf_counter() - started
+    elapsed = time.time() - started
     _require_success("backpressure/cuprum", ok=result.ok, detail=result.stderr or "")
-    return elapsed
+    return {"total_s": elapsed}
+
+
+def _child_finish_after(marker: Path, started: float) -> float | None:
+    """Return the child's finish time relative to ``started``, or ``None``."""
+    if not marker.exists():
+        return None
+    return float(marker.read_text()) - started
 
 
 def _cuprum_stream_backpressure(catalogue: ProgramCatalogue) -> dict[str, object]:
     """Measure whether a slow consumer throttles a chatty child.
 
-    The same child writes ``BACKPRESSURE_LINES`` lines in two runs: once with a
-    consumer that does nothing, and once with a consumer that sleeps
-    ``LINE_DELAY_S`` per line. If the child is throttled rather than buffered,
-    the slow run takes materially longer than the fast one, proportional to the
-    per-line delay. A buffered implementation would show both runs finishing in
-    about the child's own write time. Reporting both timings, and their ratio,
-    makes the conclusion reproducible without trusting a single number.
+    The same child writes ``BACKPRESSURE_LINES`` lines twice: once with a
+    no-op observer, and once with an observer that sleeps ``LINE_DELAY_S`` per
+    line. The child stamps its own finish time, so the measurement separates
+    the child's write duration from the observer's callback time:
+
+    - If the child is **throttled**, its own write time on the slow run is much
+      larger than on the fast run, because the bounded queue blocks it until
+      the consumer catches up.
+    - If Cuprum **buffered all output**, the child would finish in about the
+      same time on both runs and the total time would be dominated by the
+      observer draining the buffer.
+
+    The deciding number is the child's own finish time on the slow run versus
+    the fast run, not the total run time, so callback processing cannot be
+    mistaken for backpressure.
     """
-    seen_fast = 0
-    seen_slow = 0
-
-    def _fast(line: object) -> None:
-        """Count lines without delaying the child."""
-        nonlocal seen_fast
-        seen_fast += 1
-
-    def _slow(line: object) -> None:
-        """Delay each line so the consumer, not the child, sets the pace."""
-        nonlocal seen_slow
-        seen_slow += 1
-        time.sleep(LINE_DELAY_S)
-
-    fast_s = _timed_run(_child_writes_lines(catalogue), _fast)
-    slow_s = _timed_run(_child_writes_lines(catalogue), _slow)
+    with tempfile.TemporaryDirectory() as directory:
+        fast_marker = Path(directory) / "fast.finished"
+        fast = _timed_run(catalogue, fast_marker, lambda _line: None)
+        slow_marker = Path(directory) / "slow.finished"
+        slow = _timed_run(catalogue, slow_marker, _sleeper())
+    fast_child = typ.cast("float", fast["child_finish_s"] or 0)
+    slow_child = typ.cast("float", slow["child_finish_s"] or 0)
+    # A buffered implementation leaves the child's write time unchanged; a
+    # throttled one slows the child in proportion to the consumer delay.
+    slowdown = slow_child / fast_child if fast_child else None
     return {
         "lines": BACKPRESSURE_LINES,
         "line_delay_ms": LINE_DELAY_S * 1000,
-        "fast_consumer_s": round(fast_s, 3),
-        "slow_consumer_s": round(slow_s, 3),
-        "slow_over_fast": round(slow_s / fast_s, 2) if fast_s else None,
-        "throttled": slow_s > fast_s * 2,
-        "fast_lines_seen": seen_fast,
-        "slow_lines_seen": seen_slow,
+        "fast_total_s": round(typ.cast("float", fast["total_s"]), 3),
+        "fast_child_finish_s": round(fast_child, 3),
+        "slow_total_s": round(typ.cast("float", slow["total_s"]), 3),
+        "slow_child_finish_s": round(slow_child, 3),
+        "child_slowdown": round(slowdown, 1) if slowdown else None,
+        "child_throttled": slowdown is not None and slowdown > THROTTLE_SLOWDOWN,
+        "fast_lines_seen": fast["lines_seen"],
+        "slow_lines_seen": slow["lines_seen"],
     }
+
+
+def _sleeper() -> cabc.Callable[[object], None]:
+    """Return an observer that delays each line by ``LINE_DELAY_S``."""
+
+    def _slow(_line: object) -> None:
+        """Sleep briefly so the consumer, not the child, sets the pace."""
+        time.sleep(LINE_DELAY_S)
+
+    return _slow
 
 
 def _cuprum_cancel(catalogue: ProgramCatalogue, source: Path) -> tuple[float, bool]:
@@ -361,14 +431,32 @@ def _emit(summary: dict[str, object]) -> None:
 
 
 def _parse(argv: cabc.Sequence[str]) -> tuple[Path, int]:
-    """Return the source path and repetition count from the command line."""
-    positional = argv[1:]
-    if not positional or positional[0] in {"-h", "--help"}:
+    """Return the source path and repetition count from the command line.
+
+    Accepts both ``--source PATH [REPS]`` and the positional ``PATH [REPS]``
+    form the docstring shows, so either spelling documented in the module
+    works.
+    """
+    positional = list(argv[1:])
+    wants_help = not positional or {"-h", "--help"} & set(positional)
+    if wants_help:
         print(__doc__)
-        raise SystemExit(1 if positional else 2)
-    if len(positional) > 1:
-        return Path(positional[0]), int(positional[1])
-    return Path(positional[0]), DEFAULT_REPETITIONS
+        raise SystemExit(2)
+    if "--source" in positional:
+        index = positional.index("--source")
+        try:
+            source_text = positional[index + 1]
+        except IndexError:
+            print("--source requires a path", file=sys.stderr)
+            raise SystemExit(2) from None
+        remaining = positional[:index] + positional[index + 2 :]
+    elif positional:
+        source_text, remaining = positional[0], positional[1:]
+    else:
+        print(__doc__)
+        raise SystemExit(2)
+    repetitions = int(remaining[0]) if remaining else DEFAULT_REPETITIONS
+    return Path(source_text), repetitions
 
 
 def _report_probe(catalogue: ProgramCatalogue, source: Path, runs: int) -> None:

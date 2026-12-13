@@ -37,7 +37,9 @@ PROGRAM = "ffprobe"
 # ``except A, B:``. The docstring-coverage gate parses this package with its own
 # Python 3.13 interpreter, so the tuple is named instead: the same meaning, and
 # still valid for every tool in the gate.
-_CONVERSION_ERRORS = (TypeError, ValueError)
+# `int(inf)` raises OverflowError for an out-of-range numeric value,
+# which is as malformed as a non-numeric one.
+_CONVERSION_ERRORS = (TypeError, ValueError, OverflowError)
 
 _STREAM_KINDS = {
     "video": MediaStreamKind.VIDEO,

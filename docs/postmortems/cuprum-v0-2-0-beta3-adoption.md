@@ -141,14 +141,25 @@ parent's heap; file-backed delivery keeps the parent flat. For a ten-minute
 clip the payload is about 19 MB of PCM; for a longer clip it grows linearly,
 which is why the adapter prefers file-backed delivery.
 
-Slow-consumer backpressure, measured by `_cuprum_stream_backpressure`: the same
-child writes 20,000 lines twice, once to a no-op observer and once to an
-observer that sleeps 0.5 ms per line. The fast run finishes in 0.11 s; the slow
-run takes 11.6 s, a ratio of about 105. Both runs deliver all 20,000 lines. A
-buffered implementation would show the slow run finishing in about the child's
-own write time, so the ratio is direct evidence that Cuprum throttles the child
-through a bounded queue rather than buffering its output. This is one queue
-configuration, not a sweep of queue bounds.
+Slow-consumer backpressure, measured by `_cuprum_stream_backpressure`: a child
+writes 500,000 numbered lines twice, once to a no-op observer and once to an
+observer that sleeps 0.02 ms per line. Because callback time is not
+backpressure, the child records its own finish time, and that number decides
+the result:
+
+| Observer | Total run | Child's own write time |
+| -------- | --------- | ---------------------- |
+| no-op    | 1.8 s     | 1.8 s                  |
+| slow     | 52.2 s    | 50.4 s                 |
+
+The child's own write time is 28× longer under the slow observer, so it was
+blocked until the consumer caught up: Cuprum throttles the child through a
+bounded queue rather than buffering its output. The line count matters. An
+earlier attempt at 20,000 lines produced a 12.6 s total run while the child
+finished in 0.2 s, which is the *buffered* case: that payload fits in the OS
+pipe and Cuprum's queue, so it is not evidence of backpressure. The benchmark
+therefore uses a payload large enough to exceed those buffers. This remains one
+queue configuration, not a sweep of queue bounds.
 
 Cancellation of a long extraction, seconds to return after a 1.0 s deadline:
 

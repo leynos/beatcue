@@ -13,6 +13,7 @@ invocation instead of waiting on the parent's terminal.
 
 from __future__ import annotations
 
+import pathlib
 import typing as typ
 
 import pytest
@@ -29,8 +30,6 @@ from beatcue.domain.command_errors import (
 from beatcue.domain.ports import CommandRequest
 
 if typ.TYPE_CHECKING:
-    import pathlib
-
     from cmd_mox import CmdMox
 
 pytest_plugins = ["cmd_mox.pytest_plugin"]
@@ -262,5 +261,27 @@ def test_run_rejects_a_non_positive_or_non_finite_timeout(
     """Every command must carry an explicit, finite, positive deadline."""
     with pytest.raises(InvalidCommandRequestError) as excinfo:
         _runner().run(CommandRequest("ffprobe", (), timeout))
+
+    assert excinfo.value.program == "ffprobe"
+
+
+def test_run_rejects_a_none_timeout() -> None:
+    """A missing deadline is the documented domain error, not a TypeError."""
+    missing: typ.Any = None
+    with pytest.raises(InvalidCommandRequestError):
+        _runner().run(CommandRequest("ffprobe", (), missing))
+
+
+def test_run_reports_a_missing_working_directory_as_a_spawn_error() -> None:
+    """A nonexistent cwd is a spawn error, not a missing executable."""
+    with pytest.raises(CommandSpawnError) as excinfo:
+        _runner().run(
+            CommandRequest(
+                "ffprobe",
+                ("-version",),
+                TIMEOUT,
+                cwd=pathlib.Path("/nonexistent-working-directory-xyz"),
+            )
+        )
 
     assert excinfo.value.program == "ffprobe"

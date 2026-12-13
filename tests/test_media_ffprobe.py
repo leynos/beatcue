@@ -222,3 +222,20 @@ def test_probe_rejects_a_stream_without_a_usable_index(
 
     assert excinfo.value.failure is MediaFailure.MALFORMED_STREAM
     assert excinfo.value.outcome is not None
+
+
+def test_probe_rejects_an_overflowing_stream_index(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """A numeric index too large for int() is a structured probe error."""
+    cmd_mox.mock("ffprobe").returns(
+        stdout=(
+            '{"streams": [{"index": 1e400, "codec_type": "video"}],'
+            ' "format": {"duration": "1.0"}}'
+        )
+    )
+
+    with pytest.raises(MediaProbeError) as excinfo:
+        _probe().probe(tmp_path / "clip.mp4")
+
+    assert excinfo.value.failure is MediaFailure.MALFORMED_STREAM

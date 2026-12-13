@@ -229,6 +229,11 @@ def _require_explicit_timeout(request: CommandRequest) -> None:
         program so a caller can find the offending request.
     """
     timeout = request.timeout_seconds
+    # `math.isfinite(None)` raises TypeError, so a missing value is rejected
+    # first: a caller that omitted the deadline must still receive the
+    # documented domain error, not a raw TypeError from the guard itself.
+    if timeout is None:
+        raise InvalidCommandRequestError(request.program, timeout)
     if not math.isfinite(timeout) or timeout <= 0:
         raise InvalidCommandRequestError(request.program, timeout)
 
@@ -247,6 +252,11 @@ def _translate_failures[ResultT](
             stderr=_as_text(exc.stderr),
         ) from exc
     except FileNotFoundError as exc:
+        # Python reports a failed `cwd` change with that directory as the
+        # exception filename, so a missing working directory must not be
+        # reported as a missing executable.
+        if request.cwd is not None and exc.filename == str(request.cwd):
+            raise CommandSpawnError(request.program, exc.strerror or str(exc)) from exc
         raise ExecutableNotFoundError(request.program) from exc
     except OSError as exc:
         raise CommandSpawnError(request.program, exc.strerror or str(exc)) from exc
