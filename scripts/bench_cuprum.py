@@ -7,9 +7,9 @@
 
 This harness exists so the adoption postmortem can state what Cuprum costs and
 delivers relative to the obvious alternative, rather than asserting it. It runs
-the same three workloads twice: once through Cuprum's catalogue, deadline and
-capture machinery, and once through a small `subprocess` reference that does
-the equivalent work with `subprocess.run(..., timeout=..., capture_output=True)`.
+the same workloads twice: once through Cuprum's catalogue, deadline and capture
+machinery, and once through a small `subprocess` reference that does the
+equivalent work with `subprocess.run(..., timeout=..., capture_output=True)`.
 
 Workloads
 ---------
@@ -17,27 +17,29 @@ Workloads
 2. ``audio``   -- `ffmpeg` audio extraction to normalized mono, delivered
                   through a pipe and through a file.
 3. ``cancel``  -- a long extraction cancelled at a fixed wall-clock deadline
-                  (teardown latency and residual processes).
+                  (teardown latency).
 
-The reference is intentionally tiny and independent: it shares no code with
-the BeatCue adapter, so the comparison is not the adapter grading itself.
+The reference is intentionally tiny and independent: it shares no code with the
+BeatCue adapter, so the comparison is not the adapter grading itself.
 
 Run it as a script (the PEP 723 block installs Cuprum into an ephemeral
 environment), or from a virtualenv that already has Cuprum 0.2.0b3:
 
     uv run --script scripts/bench_cuprum.py --source /path/to/clip.mp4
 
-The clip must exist beforehand. ``scripts/bench_cuprum.py --help`` lists every
-option.
+The clip must exist beforehand; ``scripts/make_reference_clip.sh`` generates
+the one the postmortem used.
 """
 
 from __future__ import annotations
 
 import json
 import resource
+import shutil
 import statistics
-import subprocess
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - reference baseline, fixed argv
 import sys
+import tempfile
 import time
 import typing as typ
 from pathlib import Path
@@ -50,6 +52,34 @@ if typ.TYPE_CHECKING:
 PROBE_TIMEOUT = 30.0
 AUDIO_TIMEOUT = 300.0
 CANCEL_DEADLINE = 1.0
+DEFAULT_REPETITIONS = 20
+S16LE_BYTES_PER_SAMPLE = 2
+ARGV_WITH_VALUE_LENGTH = 3
+
+FFPROBE = shutil.which("ffprobe") or "ffprobe"
+FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
+
+EXTRACTION_ARGUMENTS: tuple[str, ...] = (
+    "-nostdin",
+    "-v",
+    "error",
+    "-y",
+    "-i",
+    "",
+    "-vn",
+    "-ac",
+    "1",
+    "-ar",
+    "16000",
+)
+
+
+def _require_success(label: str, *, ok: bool, detail: str) -> None:
+    """Abort the benchmark when a workload run did not succeed."""
+    if ok:
+        return
+    print(f"{label} failed: {detail}", file=sys.stderr)
+    raise SystemExit(1)
 
 
 def _catalogue(*programs: str) -> ProgramCatalogue:
@@ -57,6 +87,14 @@ def _catalogue(*programs: str) -> ProgramCatalogue:
     return ProgramCatalogue.from_programs(
         *(Program(name) for name in programs), name="bench"
     )
+
+
+def _extract_arguments(source: Path, destination: str) -> list[str]:
+    """Return the shared normalized-mono extraction arguments."""
+    arguments = list(EXTRACTION_ARGUMENTS)
+    arguments[arguments.index("-i") + 1] = str(source)
+    arguments.extend(["-f", "wav", destination])
+    return arguments
 
 
 def _cuprum_probe(catalogue: ProgramCatalogue, source: Path) -> float:
@@ -73,16 +111,16 @@ def _cuprum_probe(catalogue: ProgramCatalogue, source: Path) -> float:
     started = time.perf_counter()
     result = command.run_sync(timeout=PROBE_TIMEOUT)
     elapsed = time.perf_counter() - started
-    assert result.ok, result.stderr
+    _require_success("probe/cuprum", ok=result.ok, detail=result.stderr)
     return elapsed
 
 
 def _reference_probe(source: Path) -> float:
     """Time one plain-subprocess `ffprobe` invocation."""
     started = time.perf_counter()
-    result = subprocess.run(
+    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
         [
-            "ffprobe",
+            FFPROBE,
             "-v",
             "error",
             "-print_format",
@@ -98,28 +136,10 @@ def _reference_probe(source: Path) -> float:
         check=False,
     )
     elapsed = time.perf_counter() - started
-    assert result.returncode == 0, result.stderr
+    _require_success(
+        "probe/subprocess", ok=result.returncode == 0, detail=result.stderr
+    )
     return elapsed
-
-
-def _extract_arguments(source: Path, destination: str) -> list[str]:
-    """Return the shared normalized-mono extraction arguments."""
-    return [
-        "-nostdin",
-        "-v",
-        "error",
-        "-y",
-        "-i",
-        str(source),
-        "-vn",
-        "-ac",
-        "1",
-        "-ar",
-        "16000",
-        "-f",
-        "wav",
-        destination,
-    ]
 
 
 def _cuprum_audio(
@@ -132,15 +152,15 @@ def _cuprum_audio(
     started = time.perf_counter()
     result = command.run_sync(timeout=AUDIO_TIMEOUT)
     elapsed = time.perf_counter() - started
-    assert result.ok, result.stderr
+    _require_success("audio-file/cuprum", ok=result.ok, detail=result.stderr)
     return elapsed
 
 
 def _reference_audio(source: Path, destination: Path) -> float:
     """Time one plain-subprocess file-backed extraction."""
     started = time.perf_counter()
-    result = subprocess.run(
-        ["ffmpeg", *_extract_arguments(source, str(destination))],
+    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+        [FFMPEG, *_extract_arguments(source, str(destination))],
         capture_output=True,
         text=True,
         timeout=AUDIO_TIMEOUT,
@@ -148,7 +168,9 @@ def _reference_audio(source: Path, destination: Path) -> float:
         check=False,
     )
     elapsed = time.perf_counter() - started
-    assert result.returncode == 0, result.stderr
+    _require_success(
+        "audio-file/subprocess", ok=result.returncode == 0, detail=result.stderr
+    )
     return elapsed
 
 
@@ -172,13 +194,18 @@ def _cuprum_audio_pipe(catalogue: ProgramCatalogue, source: Path) -> tuple[float
     started = time.perf_counter()
     result = command.run_bytes_sync(timeout=AUDIO_TIMEOUT)
     elapsed = time.perf_counter() - started
-    assert result.ok, result.stderr
-    return elapsed, len(result.stdout or b"")
+    payload = result.stdout or b""
+    _require_success(
+        "audio-pipe/cuprum",
+        ok=result.ok,
+        detail=(result.stderr or b"").decode("utf-8", "replace"),
+    )
+    return elapsed, len(payload)
 
 
-def _cuprum_cancel(catalogue: ProgramCatalogue, source: Path) -> tuple[float, bool]:
-    """Time Cuprum's timeout teardown for a long extraction."""
-    command = sh.make(Program("ffmpeg"), catalogue=catalogue)(
+def _cancel_arguments(source: Path) -> list[str]:
+    """Return the long extraction arguments a cancellation interrupts."""
+    return [
         "-nostdin",
         "-v",
         "error",
@@ -193,12 +220,19 @@ def _cuprum_cancel(catalogue: ProgramCatalogue, source: Path) -> tuple[float, bo
         "-f",
         "null",
         "-",
+    ]
+
+
+def _cuprum_cancel(catalogue: ProgramCatalogue, source: Path) -> tuple[float, bool]:
+    """Time Cuprum's timeout teardown for a long extraction."""
+    command = sh.make(Program("ffmpeg"), catalogue=catalogue)(
+        *_cancel_arguments(source)
     )
     started = time.perf_counter()
     timed_out = False
     try:
         command.run_sync(timeout=CANCEL_DEADLINE, stdin=StdinInput(text=""))
-    except Exception:  # noqa: BLE001 - the deadline is the outcome under test
+    except Exception:  # ruff: ignore[blind-except] - the deadline is the outcome under test
         timed_out = True
     return time.perf_counter() - started, timed_out
 
@@ -208,24 +242,8 @@ def _reference_cancel(source: Path) -> tuple[float, bool]:
     started = time.perf_counter()
     timed_out = False
     try:
-        subprocess.run(
-            [
-                "ffmpeg",
-                "-nostdin",
-                "-v",
-                "error",
-                "-re",
-                "-i",
-                str(source),
-                "-vn",
-                "-ac",
-                "1",
-                "-ar",
-                "16000",
-                "-f",
-                "null",
-                "-",
-            ],
+        subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+            [FFMPEG, *_cancel_arguments(source)],
             capture_output=True,
             text=True,
             timeout=CANCEL_DEADLINE,
@@ -246,9 +264,9 @@ def _summary(label: str, samples: cabc.Sequence[float]) -> dict[str, object]:
         "p50_ms": round(statistics.median(samples) * 1000, 2),
         "min_ms": round(min(samples) * 1000, 2),
         "max_ms": round(max(samples) * 1000, 2),
-        "stdev_ms": round(statistics.stdev(samples) * 1000, 2)
-        if len(samples) > 1
-        else 0.0,
+        "stdev_ms": (
+            round(statistics.stdev(samples) * 1000, 2) if len(samples) > 1 else 0.0
+        ),
     }
 
 
@@ -257,14 +275,70 @@ def _peak_rss_mib() -> float:
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024
 
 
+def _emit(summary: dict[str, object]) -> None:
+    """Print one summary as a JSON line."""
+    print(json.dumps(summary))
+
+
 def _parse(argv: cabc.Sequence[str]) -> tuple[Path, int]:
     """Return the source path and repetition count from the command line."""
-    if len(argv) < 2 or argv[1] in {"-h", "--help"}:
+    positional = argv[1:]
+    if not positional or positional[0] in {"-h", "--help"}:
         print(__doc__)
-        raise SystemExit(0 if len(argv) >= 2 else 2)
-    source = Path(argv[1])
-    repetitions = int(argv[2]) if len(argv) > 2 else 20
-    return source, repetitions
+        raise SystemExit(1 if positional else 2)
+    if len(positional) > 1:
+        return Path(positional[0]), int(positional[1])
+    return Path(positional[0]), DEFAULT_REPETITIONS
+
+
+def _report_probe(catalogue: ProgramCatalogue, source: Path, runs: int) -> None:
+    """Measure and report the probe workload."""
+    _emit(
+        _summary(
+            "probe/cuprum", [_cuprum_probe(catalogue, source) for _ in range(runs)]
+        )
+    )
+    _emit(_summary("probe/subprocess", [_reference_probe(source) for _ in range(runs)]))
+
+
+def _report_audio(catalogue: ProgramCatalogue, source: Path, runs: int) -> None:
+    """Measure and report the file-backed and piped audio workloads."""
+    with tempfile.TemporaryDirectory() as directory:
+        destination = Path(directory) / "audio.wav"
+        _emit(
+            _summary(
+                "audio-file/cuprum",
+                [_cuprum_audio(catalogue, source, destination) for _ in range(runs)],
+            )
+        )
+        _emit(
+            _summary(
+                "audio-file/subprocess",
+                [_reference_audio(source, destination) for _ in range(runs)],
+            )
+        )
+    rss_before_pipe = _peak_rss_mib()
+    pipe_runs = [_cuprum_audio_pipe(catalogue, source) for _ in range(runs)]
+    _emit({
+        **_summary("audio-pipe/cuprum", [run[0] for run in pipe_runs]),
+        "payload_bytes": pipe_runs[0][1],
+        "peak_rss_before_mib": round(rss_before_pipe, 1),
+        "peak_rss_after_mib": round(_peak_rss_mib(), 1),
+    })
+
+
+def _report_cancel(catalogue: ProgramCatalogue, source: Path, runs: int) -> None:
+    """Measure and report the cancellation workload."""
+    cuprum_cancels = [_cuprum_cancel(catalogue, source) for _ in range(runs)]
+    reference_cancels = [_reference_cancel(source) for _ in range(runs)]
+    _emit({
+        "workload": "cancel",
+        "cuprum_mean_s": round(statistics.mean(c[0] for c in cuprum_cancels), 3),
+        "cuprum_timeouts": sum(1 for c in cuprum_cancels if c[1]),
+        "subprocess_mean_s": round(statistics.mean(c[0] for c in reference_cancels), 3),
+        "subprocess_timeouts": sum(1 for c in reference_cancels if c[1]),
+        "runs": runs,
+    })
 
 
 def main(argv: cabc.Sequence[str]) -> None:
@@ -274,62 +348,19 @@ def main(argv: cabc.Sequence[str]) -> None:
         print(f"source clip not found: {source}", file=sys.stderr)
         raise SystemExit(2)
     catalogue = _catalogue("ffprobe", "ffmpeg")
-
-    print(
-        json.dumps({
-            "metadata": {
-                "source": str(source),
-                "source_bytes": source.stat().st_size,
-                "repetitions": repetitions,
-                "python": sys.version,
-            }
-        })
-    )
-
-    cuprum_probes = [_cuprum_probe(catalogue, source) for _ in range(repetitions)]
-    reference_probes = [_reference_probe(source) for _ in range(repetitions)]
-    print(json.dumps(_summary("probe/cuprum", cuprum_probes)))
-    print(json.dumps(_summary("probe/subprocess", reference_probes)))
-
-    import tempfile
-
-    with tempfile.TemporaryDirectory() as directory:
-        destination = Path(directory) / "audio.wav"
-        cuprum_audio = [
-            _cuprum_audio(catalogue, source, destination) for _ in range(repetitions)
-        ]
-        reference_audio = [
-            _reference_audio(source, destination) for _ in range(repetitions)
-        ]
-    print(json.dumps(_summary("audio-file/cuprum", cuprum_audio)))
-    print(json.dumps(_summary("audio-file/subprocess", reference_audio)))
-
-    rss_before_pipe = _peak_rss_mib()
-    pipe_runs = [_cuprum_audio_pipe(catalogue, source) for _ in range(repetitions)]
-    print(
-        json.dumps({
-            **_summary("audio-pipe/cuprum", [run[0] for run in pipe_runs]),
-            "payload_bytes": pipe_runs[0][1],
-            "peak_rss_before_mib": round(rss_before_pipe, 1),
-            "peak_rss_after_mib": round(_peak_rss_mib(), 1),
-        })
-    )
-    print(json.dumps({"peak_rss_mib": round(_peak_rss_mib(), 1)}))
-
-    cuprum_cancels = [_cuprum_cancel(catalogue, source) for _ in range(repetitions)]
-    reference_cancels = [_reference_cancel(source) for _ in range(repetitions)]
-    print(
-        json.dumps({
-            "workload": "cancel",
-            "cuprum_mean_s": round(statistics.mean(c[0] for c in cuprum_cancels), 3),
-            "cuprum_timeouts": sum(1 for c in cuprum_cancels if c[1]),
-            "subprocess_mean_s": round(
-                statistics.mean(c[0] for c in reference_cancels), 3
-            ),
-            "subprocess_timeouts": sum(1 for c in reference_cancels if c[1]),
-            "runs": repetitions,
-        })
-    )
+    _emit({
+        "metadata": {
+            "source": str(source),
+            "source_bytes": source.stat().st_size,
+            "repetitions": repetitions,
+            "python": sys.version,
+            "s16le_bytes_per_sample": S16LE_BYTES_PER_SAMPLE,
+        }
+    })
+    _report_probe(catalogue, source, repetitions)
+    _report_audio(catalogue, source, repetitions)
+    _emit({"peak_rss_mib": round(_peak_rss_mib(), 1)})
+    _report_cancel(catalogue, source, repetitions)
 
 
 if __name__ == "__main__":
