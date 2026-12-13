@@ -9,10 +9,14 @@ dependencies = []
 
 [project.optional-dependencies]
 # Library values, BeatCue JSON, WebVTT, Cyclopts, Rich, and Cuprum.
+# Cuprum 0.2.0 is published as a prerelease, and prereleases are skipped by
+# default, so the exact beta is pinned rather than left as an open range. The
+# pin also records the release the command runner in
+# `beatcue.adapters.outbound.commands_cuprum` was written and verified against.
 core = [
     "cyclopts>=4.16",
     "rich>=15",
-    "cuprum>=0.1.0",
+    "cuprum==0.2.0b3",
     "msgspec>=0.21",
 ]
 

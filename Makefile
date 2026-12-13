@@ -63,7 +63,7 @@ endef
 
 .deps: pyproject.toml uv.lock .venv
 	$(call ensure_uv)
-	$(UV_GATE) prepare --group dev
+	$(UV_GATE) prepare --group dev --extra core
 	@touch $@
 
 build: .deps ## Build virtual-env and install deps

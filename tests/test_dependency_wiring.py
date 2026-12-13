@@ -97,7 +97,7 @@ def test_runtime_optional_dependency_groups_match_design() -> None:
     assert optional_dependencies["core"] == [
         "cyclopts>=4.16",
         "rich>=15",
-        "cuprum>=0.1.0",
+        "cuprum==0.2.0b3",
         "msgspec>=0.21",
     ], "optional-dependencies.core should match the design-required core packages"
     assert optional_dependencies["media"] == [
