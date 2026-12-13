@@ -272,7 +272,7 @@ Code added (excluding generated documentation and the lockfile):
 | Domain ports, media values and errors        | 344         |
 | Cuprum adapter, catalogue and media adapters | 885         |
 | Composition root                             | 68          |
-| Tests (CmdMox and real process)              | 646         |
+| Tests (CmdMox and real process)              | 1000        |
 | Benchmark harness and clip generator         | 391         |
 
 These are `git diff --numstat` totals between the baseline commit and the
