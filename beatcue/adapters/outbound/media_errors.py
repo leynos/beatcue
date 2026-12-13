@@ -34,13 +34,7 @@ class FailureDetail:
 
 
 class MediaFailure(enum.StrEnum):
-    """The structural reasons a media command can fail BeatCue.
-
-    ``NO_AUDIO_STREAM`` is not a failure of a command; it is the diagnostic an
-    extractor reports when the media genuinely carries no audio. It is listed
-    here so a caller can distinguish "this file has no audio" from "the tool
-    broke", without inspecting either stream.
-    """
+    """The structural reasons a media command can fail BeatCue."""
 
     EXIT_NON_ZERO = "exit_non_zero"
     COMMAND = "command"
@@ -48,7 +42,6 @@ class MediaFailure(enum.StrEnum):
     NON_OBJECT_DOCUMENT = "non_object_document"
     MISSING_DURATION = "missing_duration"
     NON_POSITIVE_DURATION = "non_positive_duration"
-    NO_AUDIO_STREAM = "no_audio_stream"
 
 
 _MESSAGES = {
@@ -64,7 +57,6 @@ _MESSAGES = {
     MediaFailure.NON_POSITIVE_DURATION: (
         "{program} reported a non-positive duration for {source}"
     ),
-    MediaFailure.NO_AUDIO_STREAM: "{source} carries no audio stream",
 }
 
 
