@@ -72,8 +72,10 @@ Planned capabilities are defined in the technical design and roadmap:
 - Hexagonal Python architecture with dependency injection.
 - Cyclopts-based CLI specification and tiered configuration.
 - Rich human output with clean ASCII machine and LLM-facing payloads.
-- Cuprum-backed subprocess calls for `ffprobe`, `ffmpeg`, and helper tools.
-- CmdMox-backed tests for external command adapters.
+- Cuprum-backed subprocess calls for `ffprobe` and `ffmpeg`, pinned to
+  `cuprum==0.2.0b3`.
+- CmdMox-backed contract tests plus real-process tests for the command
+  adapters.
 - Deterministic cue extraction from colourgrams, optical flow, scene changes,
   and audio features.
 - Optional semantic annotation and object tracking behind domain-owned ports.
