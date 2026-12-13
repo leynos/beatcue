@@ -20,13 +20,13 @@
 
 Both guides are imported verbatim from the tag commit by
 `scripts/vendor_tagged_guides_cli.py` (tool version `0.0.0`) from
-[agent-helper-scripts](https://github.com/leynos/agent-helper-scripts) at
-commit `826ba3803b1d750d5c26d410ed254996fb9d9f16`.
+[agent-helper-scripts](https://github.com/leynos/agent-helper-scripts) at commit
+`826ba3803b1d750d5c26d410ed254996fb9d9f16`.
 
-| Upstream source                       | Local file                                  |
-| ------------------------------------- | ------------------------------------------- |
-| `docs/users-guide.md`                 | `docs/cuprum-users-guide.md`                |
-| `docs/v0-2-0-migration-guide.md`      | `docs/cuprum-v0-2-0-migration-guide.md`     |
+| Upstream source                  | Local file                              |
+| -------------------------------- | --------------------------------------- |
+| `docs/users-guide.md`            | `docs/cuprum-users-guide.md`            |
+| `docs/v0-2-0-migration-guide.md` | `docs/cuprum-v0-2-0-migration-guide.md` |
 
 Invocation, run from the repository root with the upstream checkout at the
 verified tag commit:

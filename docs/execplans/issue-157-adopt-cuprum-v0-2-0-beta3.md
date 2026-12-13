@@ -1,8 +1,8 @@
 # Adopt Cuprum v0.2.0-beta3
 
-This ExecPlan is a living document. The sections `Progress`, `Surprises &
-Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must be kept up to
-date as work proceeds.
+This ExecPlan is a living document. The sections `Progress`,
+`Surprises & Discoveries`, `Decision Log`, and `Outcomes & Retrospective` must
+be kept up to date as work proceeds.
 
 This document must be maintained in accordance with `.rules/`. There is no
 `PLANS.md` at the repository root; this plan follows the repository
