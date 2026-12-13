@@ -111,3 +111,11 @@ exit, and by real-process tests against real `ffprobe` and `ffmpeg`.
   default.
 - Cancellation: Cuprum returns ~0.4 s after the deadline; lowering
   `cancel_grace` did not remove it, matching the documented cleanup allowance.
+
+## Delivery status
+
+Draft PR: <https://github.com/leynos/beatcue/pull/158> (issue #157). Head at
+first publication: `34cc15d`.
+
+Remaining at time of writing: hosted CI result, CodeRabbit review, readiness
+and merge.
