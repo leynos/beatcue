@@ -966,7 +966,7 @@ or an absent audio stream leaves any existing destination untouched. Byte
 delivery remains available for callers that cannot use the filesystem.
 
 Media with no audio stream is a diagnostic, not a failure. `ffmpeg` exits
-non-zero for such input, and the extractor recognises that case and returns an
+non-zero for such input, and the extractor recognizes that case and returns an
 extraction with `has_audio=False` rather than raising. The measurements are in
 the [adoption postmortem](postmortems/cuprum-v0-2-0-beta3-adoption.md).
 
