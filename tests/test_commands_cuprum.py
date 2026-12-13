@@ -20,6 +20,7 @@ from conftest import requires_real_media_tools
 
 from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
 from beatcue.domain.command_errors import (
+    CommandSpawnError,
     CommandTimeoutError,
     ExecutableNotFoundError,
     UnapprovedProgramError,
@@ -198,3 +199,56 @@ def test_run_bytes_returns_the_child_bytes() -> None:
     assert outcome.succeeded
     assert len(outcome.stdout) == 3_200
     assert outcome.stdout != b""
+
+
+def test_run_reports_a_spawn_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An operating-system start failure becomes the domain spawn error."""
+    import beatcue.adapters.outbound.commands_cuprum as module
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        """Raise the operating-system failure the adapter must translate."""
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(module.CuprumCommandRunner, "_run_text", fail)
+
+    with pytest.raises(CommandSpawnError) as excinfo:
+        _runner().run(CommandRequest("ffprobe", (), TIMEOUT))
+
+    assert excinfo.value.program == "ffprobe"
+    assert "Permission denied" in str(excinfo.value)
+
+
+def test_run_handles_a_result_without_captured_streams(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An explicit-options result with capture off reports empty streams."""
+    from cuprum import CommandResult, Program
+
+    plain = CommandResult(
+        program=Program("ffprobe"),
+        argv=("-version",),
+        exit_code=0,
+        pid=0,
+        stdout=None,
+        stderr=None,
+        started_at=0.0,
+        duration=0.0,
+        max_rss_bytes=None,
+        user_cpu_seconds=None,
+        system_cpu_seconds=None,
+        resolved_path=None,
+        relay_fallbacks=(),
+        captures=(),
+    )
+
+    class _PlainRunner(CuprumCommandRunner):
+        """A runner that returns a capture-disabled result."""
+
+        def _run_text(self, request: CommandRequest) -> CommandResult:
+            """Return the canned capture-disabled result."""
+            return plain
+
+    outcome = _PlainRunner().run(CommandRequest("ffprobe", ("-version",), TIMEOUT))
+
+    assert not outcome.stdout
+    assert not outcome.stderr

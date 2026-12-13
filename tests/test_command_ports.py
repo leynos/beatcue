@@ -156,3 +156,14 @@ def test_probe_uses_the_injected_runner() -> None:
     assert request.program == "ffprobe"
     assert "-print_format" in request.argv
     assert "json" in request.argv
+
+
+def test_spawn_error_names_the_program_and_reason() -> None:
+    """A spawn error records both the program and the operating-system reason."""
+    from beatcue.domain.command_errors import CommandSpawnError
+
+    error = CommandSpawnError("ffmpeg", "Permission denied")
+
+    assert error.program == "ffmpeg"
+    assert error.reason == "Permission denied"
+    assert "Permission denied" in str(error)

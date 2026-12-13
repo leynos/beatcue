@@ -13,6 +13,7 @@ import typing as typ
 import pytest
 
 from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
+from beatcue.adapters.outbound.media_errors import MediaFailure
 from beatcue.adapters.outbound.media_ffmpeg_audio import (
     TARGET_CHANNELS,
     TARGET_SAMPLE_RATE_HZ,
@@ -25,6 +26,8 @@ if typ.TYPE_CHECKING:
     import pathlib
 
     from cmd_mox import CmdMox
+
+    from beatcue.domain.ports import CommandRunner
 
 pytest_plugins = ["cmd_mox.pytest_plugin"]
 
@@ -119,3 +122,70 @@ def test_extract_reports_a_missing_binary(
         _extractor().extract_to_file(tmp_path / "clip.mp4", tmp_path / "a.wav")
 
     assert isinstance(excinfo.value.__cause__, ExecutableNotFoundError)
+
+
+def test_extract_to_bytes_reports_a_non_zero_exit(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """A piped extraction that fails carries a text diagnostic outcome."""
+    cmd_mox.mock("ffmpeg").returns(stderr="decode error", exit_code=2)
+
+    with pytest.raises(AudioExtractionError) as excinfo:
+        _extractor().extract_to_bytes(tmp_path / "clip.mp4")
+
+    assert excinfo.value.outcome is not None
+    assert excinfo.value.outcome.exit_code == 2
+    assert "decode error" in excinfo.value.outcome.stderr
+
+
+def test_extract_reports_a_command_failure(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A runner failure becomes an extraction error that chains its cause."""
+    from beatcue.adapters.outbound import media_ffmpeg_audio as module
+    from beatcue.domain.command_errors import CommandSpawnError
+
+    class _FailingRunner:
+        """A runner whose text route always fails to start."""
+
+        def run(self, request: object) -> object:
+            """Raise the spawn failure under test."""
+            program, reason = "ffmpeg", "permission denied"
+            raise CommandSpawnError(program, reason)
+
+        def run_bytes(self, request: object) -> object:
+            """Fail: this route must not touch byte mode."""
+            msg = "bytes mode is not used by this route"
+            raise AssertionError(msg)
+
+    extractor = FfmpegAudioExtractor(typ.cast("CommandRunner", _FailingRunner()))
+
+    with pytest.raises(AudioExtractionError) as excinfo:
+        extractor.extract_to_file(tmp_path / "clip.mp4", tmp_path / "a.wav")
+
+    assert excinfo.value.failure is module.MediaFailure.COMMAND
+
+
+def test_extract_to_bytes_wraps_a_command_failure(tmp_path: pathlib.Path) -> None:
+    """A failing runner on the byte route becomes an extraction error."""
+    from beatcue.domain.command_errors import CommandSpawnError
+
+    class _FailingRunner:
+        """A runner whose byte route always fails to start."""
+
+        def run(self, request: object) -> object:
+            """Fail: this route must not touch text mode."""
+            msg = "text mode is not used by this route"
+            raise AssertionError(msg)
+
+        def run_bytes(self, request: object) -> object:
+            """Raise the spawn failure under test."""
+            program, reason = "ffmpeg", "permission denied"
+            raise CommandSpawnError(program, reason)
+
+    extractor = FfmpegAudioExtractor(typ.cast("CommandRunner", _FailingRunner()))
+
+    with pytest.raises(AudioExtractionError) as excinfo:
+        extractor.extract_to_bytes(tmp_path / "clip.mp4")
+
+    assert excinfo.value.failure is MediaFailure.COMMAND

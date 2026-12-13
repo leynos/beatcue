@@ -470,6 +470,18 @@ enable = [
 # Tests automatically killed after seconds elapsed
 timeout = 30
 
+# Coverage is measured by the shared `generate-coverage` action, which runs
+# slipcover with `--source ./beatcue --branch`. `exclude-also` is additive to
+# slipcover's defaults, so `# pragma: no cover` keeps working. These patterns
+# cover code that cannot execute: type-checking-only imports and the `...`
+# bodies of structural Protocol methods. Declaring them is honest; a test that
+# executed a Protocol stub would only assert that an ellipsis exists.
+[tool.slipcover]
+exclude-also = [
+    "TYPE_CHECKING",
+    "^\\s*\\.\\.\\.$",
+]
+
 [tool.uv]
 package = true
 

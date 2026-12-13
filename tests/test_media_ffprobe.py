@@ -14,13 +14,16 @@ import typing as typ
 import pytest
 
 from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
-from beatcue.adapters.outbound.media_ffprobe import FfprobeMediaProbe, MediaProbeError
+from beatcue.adapters.outbound.media_errors import MediaFailure, MediaProbeError
+from beatcue.adapters.outbound.media_ffprobe import FfprobeMediaProbe
 from beatcue.domain.media import MediaStreamKind
 
 if typ.TYPE_CHECKING:
     import pathlib
 
     from cmd_mox import CmdMox
+
+    from beatcue.domain.ports import CommandRunner
 
 pytest_plugins = ["cmd_mox.pytest_plugin"]
 
@@ -148,3 +151,54 @@ def test_probe_marks_media_without_audio(
 
     assert not media.has_audio
     assert media.video_stream is not None
+
+
+def test_probe_rejects_a_non_object_document(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """A JSON array is not a document BeatCue can interpret."""
+    cmd_mox.mock("ffprobe").returns(stdout="[1, 2, 3]")
+
+    with pytest.raises(MediaProbeError) as excinfo:
+        _probe().probe(tmp_path / "clip.mp4")
+
+    assert excinfo.value.failure is MediaFailure.NON_OBJECT_DOCUMENT
+
+
+def test_probe_rejects_a_non_positive_duration(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """A zero or negative duration is rejected rather than accepted."""
+    cmd_mox.mock("ffprobe").returns(
+        stdout='{"streams": [], "format": {"duration": "0"}}'
+    )
+
+    with pytest.raises(MediaProbeError) as excinfo:
+        _probe().probe(tmp_path / "clip.mp4")
+
+    assert excinfo.value.failure is MediaFailure.NON_POSITIVE_DURATION
+
+
+def test_probe_wraps_a_command_failure(cmd_mox: CmdMox, tmp_path: pathlib.Path) -> None:
+    """A runner failure that is not a non-zero exit becomes a probe error."""
+    from beatcue.domain.command_errors import CommandSpawnError
+
+    class _FailingRunner:
+        """A runner whose text route always fails to start."""
+
+        def run(self, request: object) -> object:
+            """Raise the spawn failure under test."""
+            program, reason = "ffprobe", "permission denied"
+            raise CommandSpawnError(program, reason)
+
+        def run_bytes(self, request: object) -> object:
+            """Fail: the probe never uses byte mode."""
+            msg = "bytes mode is not used by the probe"
+            raise AssertionError(msg)
+
+    with pytest.raises(MediaProbeError) as excinfo:
+        FfprobeMediaProbe(typ.cast("CommandRunner", _FailingRunner())).probe(
+            tmp_path / "clip.mp4"
+        )
+
+    assert excinfo.value.failure is MediaFailure.COMMAND
