@@ -39,6 +39,15 @@ jobs:
       - name: Validate Makefile
         run: mbake validate Makefile
 
+      - name: Install media tools
+        # The real-process adapter tests run the real `ffprobe` and `ffmpeg`
+        # and skip themselves when either is absent, so the job must install
+        # both or that operating-system coverage silently disappears. Ubuntu
+        # runners do not ship them by default.
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ffmpeg
+
       - name: Install code
         run: make build
 

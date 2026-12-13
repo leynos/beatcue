@@ -1,0 +1,123 @@
+"""Domain-owned failure types for media probing and audio extraction.
+
+Each failure names *what* went wrong structurally, so the message is built in
+one place and callers can branch on the failure kind without parsing text.
+The failed command outcome travels with the error whenever the command ran, so
+the application layer can build a diagnostic without re-running the tool.
+
+These types live in the domain so the ``MediaProbe`` and ``AudioExtractor``
+ports can raise them without leaking an adapter-owned type across the
+boundary. Adapters construct them; application code catches them.
+"""
+
+from __future__ import annotations
+
+import dataclasses as dc
+import enum
+import typing as typ
+
+if typ.TYPE_CHECKING:
+    import pathlib
+
+    from beatcue.domain.ports import CommandOutcome
+
+
+@dc.dataclass(frozen=True, slots=True)
+class FailureDetail:
+    """Where a media command failed, and what to chain.
+
+    Grouping the command context keeps the error constructor's keyword
+    surface small while preserving ``raise ... from ...`` lineage.
+    """
+
+    program: str
+    source: pathlib.Path | None = None
+    outcome: CommandOutcome | None = None
+    reason: str = ""
+    cause: Exception | None = None
+
+
+class MediaFailure(enum.StrEnum):
+    """The structural reasons a media command can fail BeatCue."""
+
+    EXIT_NON_ZERO = "exit_non_zero"
+    COMMAND = "command"
+    MALFORMED_JSON = "malformed_json"
+    MALFORMED_STREAM = "malformed_stream"
+    NON_OBJECT_DOCUMENT = "non_object_document"
+    MISSING_DURATION = "missing_duration"
+    NON_POSITIVE_DURATION = "non_positive_duration"
+
+
+_MESSAGES = {
+    MediaFailure.EXIT_NON_ZERO: (
+        "{program} exited with status {exit_code} for {source}"
+    ),
+    MediaFailure.COMMAND: "{program} could not run: {reason}",
+    MediaFailure.MALFORMED_JSON: "{program} produced malformed JSON for {source}",
+    MediaFailure.MALFORMED_STREAM: (
+        "{program} produced a stream without a usable index for {source}"
+    ),
+    MediaFailure.NON_OBJECT_DOCUMENT: (
+        "{program} produced a non-object JSON document for {source}"
+    ),
+    MediaFailure.MISSING_DURATION: "{program} reported no usable duration for {source}",
+    MediaFailure.NON_POSITIVE_DURATION: (
+        "{program} reported a non-positive duration for {source}"
+    ),
+}
+
+
+class MediaAdapterError(Exception):
+    """A media adapter could not complete its work.
+
+    Attributes
+    ----------
+    failure:
+        The structural failure kind.
+    program:
+        The tool that failed.
+    outcome:
+        The recorded command outcome, when the command ran and exited.
+    source:
+        The media path the adapter was working on, when it had one.
+    """
+
+    def __init__(self, failure: MediaFailure, detail: FailureDetail) -> None:
+        """Build the message for ``failure`` and record its context.
+
+        Parameters
+        ----------
+        failure:
+            The structural failure kind.
+        detail:
+            The tool, media path, command outcome, short reason, and the
+            exception to chain as ``__cause__``.
+        """
+        message = _MESSAGES[failure].format(
+            program=detail.program,
+            source=detail.source,
+            reason=detail.reason,
+            exit_code=(
+                detail.outcome.exit_code if detail.outcome is not None else None
+            ),
+        )
+        super().__init__(message)
+        self.failure = failure
+        self.program = detail.program
+        self.source = detail.source
+        self.outcome = detail.outcome
+        self.__cause__ = detail.cause
+
+
+class MediaProbeError(MediaAdapterError):
+    """`ffprobe` could not describe the input as usable media."""
+
+
+class AudioExtractionError(MediaAdapterError):
+    """`ffmpeg` could not extract audio from the input.
+
+    Media with no audio stream is a diagnostic rather than a failure: the
+    application layer checks ``ProbedMedia.has_audio`` before asking for
+    extraction, so this error means the extraction genuinely failed.
+    """

@@ -28,6 +28,22 @@ right source of truth for use, maintenance, design, and planning work.
 - [Complexity antipatterns and refactoring strategies](complexity-antipatterns-and-refactoring-strategies.md)
   - Refactoring guidance and complexity patterns relevant to the codebase.
 
+## Vendored upstream guides
+
+- [Cuprum users' guide](cuprum-users-guide.md) - Imported verbatim from Cuprum
+  `v0.2.0-beta3`; the reference for every Cuprum API BeatCue uses.
+- [Cuprum 0.2.0 migration guide](cuprum-v0-2-0-migration-guide.md) - Imported
+  verbatim from Cuprum `v0.2.0-beta3`; changes between 0.1 and 0.2.0 and
+  between the 0.2.0 betas.
+- [Cuprum command runner adoption](cuprum-adoption.md) - Provenance, tag and
+  digest verification, and how the vendored guides were imported.
+
+## Postmortems
+
+- [Cuprum v0.2.0-beta3 adoption](postmortems/cuprum-v0-2-0-beta3-adoption.md) -
+  Documentation, performance, API flexibility and ergonomics findings from the
+  command-runner adoption, with measurements and upstream recommendations.
+
 ## Decision records
 
 - [ADR 0001: Colourgram domain boundary](

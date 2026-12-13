@@ -168,6 +168,13 @@ All external commands must run through the Cuprum-backed command adapter. Do
 not call `subprocess.run`, `os.system`, or shell strings directly from BeatCue
 code.
 
+BeatCue pins `cuprum==0.2.0b3` and reads its behaviour from the vendored
+[docs/cuprum-users-guide.md](cuprum-users-guide.md) and
+[docs/cuprum-v0-2-0-migration-guide.md](cuprum-v0-2-0-migration-guide.md).
+Those two files are generated imports from the release tag; do not edit them by
+hand. Repository-owned provenance lives in
+[Cuprum command runner adoption](cuprum-adoption.md).
+
 The command catalogue should start with:
 
 - `ffprobe`;
@@ -177,6 +184,27 @@ The command catalogue should start with:
 The command adapter records argument vectors, working directory, timeout, exit
 code, and captured output when enabled. It must record environment overlay keys
 without recording secret values.
+
+Adapter layout:
+
+- `beatcue/domain/ports.py` owns the `CommandRunner`, `MediaProbe` and
+  `AudioExtractor` protocols and the domain outcome types. Domain code must not
+  import `cuprum`.
+- `beatcue/adapters/outbound/commands_catalogue.py` declares the approved
+  programs. Adding a program is a policy change and should be reviewed as one.
+- `beatcue/adapters/outbound/commands_cuprum.py` is the one place that starts a
+  process. It supplies stdin explicitly, maps Cuprum exceptions onto
+  `beatcue.domain.command_errors`, and never records environment values.
+- `beatcue/adapters/outbound/media_ffprobe.py` parses `ffprobe -of json` from
+  stdout only; stderr is diagnostic text and is never parsed as data.
+- `beatcue/adapters/outbound/media_ffmpeg_audio.py` prefers file-backed audio
+  delivery and offers byte delivery for callers that cannot touch disk.
+- `beatcue/config/compose.py` is the composition root that wires them.
+
+Because the command runner supplies stdin, a CmdMox shim can report its
+invocation instead of blocking on the parent's terminal. Tests use CmdMox for
+the exact argument vector and independent real-process tests for operating
+system behaviour; do not rely on CmdMox alone to prove that a real tool works.
 
 Tests for command adapters use CmdMox. Use CmdMox to verify exact command
 vectors and to simulate missing binaries, malformed JSON, non-zero exits, and

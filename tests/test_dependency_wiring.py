@@ -97,7 +97,7 @@ def test_runtime_optional_dependency_groups_match_design() -> None:
     assert optional_dependencies["core"] == [
         "cyclopts>=4.16",
         "rich>=15",
-        "cuprum>=0.1.0",
+        "cuprum==0.2.0b3",
         "msgspec>=0.21",
     ], "optional-dependencies.core should match the design-required core packages"
     assert optional_dependencies["media"] == [
@@ -130,6 +130,10 @@ def test_dev_dependency_group_includes_review_tooling() -> None:
     )
     assert "syrupy>=5.3" in dev_dependencies, (
         "dependency-groups.dev should include syrupy snapshot tooling"
+    )
+    assert "cuprum==0.2.0b3" in dev_dependencies, (
+        "dependency-groups.dev should include Cuprum so the test suite can "
+        "import it in a gate that syncs no extras"
     )
 
 
