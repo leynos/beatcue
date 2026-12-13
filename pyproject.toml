@@ -71,6 +71,11 @@ dev = [
     "pytest-xdist",
     "syrupy>=5.3",
     "cmd-mox>=0.2",        # import as `cmd_mox` (underscore)
+    # The adapters and their tests import Cuprum, and the coverage action runs
+    # `uv sync` with no extras, so `core` alone is not enough for the gate
+    # environment. Declaring the same pin here keeps the test suite runnable in
+    # every gate while `core` remains the runtime capability declaration.
+    "cuprum==0.2.0b3",
     "ty",
     "pyyaml>=6.0.3",
 ]

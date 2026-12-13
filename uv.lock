@@ -31,6 +31,7 @@ media = [
 [package.dev-dependencies]
 dev = [
     { name = "cmd-mox" },
+    { name = "cuprum" },
     { name = "hecate" },
     { name = "hypothesis" },
     { name = "pyright" },
@@ -68,6 +69,7 @@ provides-extras = ["core", "media", "editorial", "models"]
 [package.metadata.requires-dev]
 dev = [
     { name = "cmd-mox", specifier = ">=0.2" },
+    { name = "cuprum", specifier = "==0.2.0b3" },
     { name = "hecate", git = "https://github.com/leynos/hecate.git?rev=46f8c8798e7a80a3a1ab5a13c2a000a4423ffc12" },
     { name = "hypothesis", specifier = ">=6.156.1,<7" },
     { name = "pyright" },

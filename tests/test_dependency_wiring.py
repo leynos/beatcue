@@ -131,6 +131,10 @@ def test_dev_dependency_group_includes_review_tooling() -> None:
     assert "syrupy>=5.3" in dev_dependencies, (
         "dependency-groups.dev should include syrupy snapshot tooling"
     )
+    assert "cuprum==0.2.0b3" in dev_dependencies, (
+        "dependency-groups.dev should include Cuprum so the test suite can "
+        "import it in a gate that syncs no extras"
+    )
 
 
 def test_hecate_policy_models_external_import_names() -> None:
