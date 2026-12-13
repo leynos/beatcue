@@ -1,0 +1,200 @@
+"""CmdMox tests for the Cuprum-backed command runner.
+
+These tests replace `ffprobe` and `ffmpeg` with CmdMox shims, so they verify
+the exact argument vector BeatCue builds without running a real media tool.
+Real-process behaviour is covered separately in
+``test_commands_cuprum_real_process.py``, so the mocks and the tool never
+merely validate one another.
+
+CmdMox intercepts commands through a shim found on `PATH`. The runner closes
+the child's stdin explicitly, which the shim needs in order to report an
+invocation instead of waiting on the parent's terminal.
+"""
+
+from __future__ import annotations
+
+import typing as typ
+
+import pytest
+from conftest import requires_real_media_tools
+
+from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
+from beatcue.domain.command_errors import (
+    CommandTimeoutError,
+    ExecutableNotFoundError,
+    UnapprovedProgramError,
+)
+from beatcue.domain.ports import CommandRequest
+
+if typ.TYPE_CHECKING:
+    import pathlib
+
+    from cmd_mox import CmdMox
+
+pytest_plugins = ["cmd_mox.pytest_plugin"]
+
+TIMEOUT = 10.0
+
+
+def _runner() -> CuprumCommandRunner:
+    """Return a runner over BeatCue's production catalogue."""
+    return CuprumCommandRunner()
+
+
+def test_run_verifies_the_exact_argument_vector(cmd_mox: CmdMox) -> None:
+    """A successful run records the program, argv, and captured streams."""
+    cmd_mox.mock("ffprobe").with_args(
+        "-v", "error", "-show_format", "clip.mp4"
+    ).returns(stdout="probe-output", stderr="", exit_code=0)
+
+    outcome = _runner().run(
+        CommandRequest(
+            "ffprobe",
+            ("-v", "error", "-show_format", "clip.mp4"),
+            TIMEOUT,
+        )
+    )
+
+    assert outcome.succeeded
+    assert outcome.argv == ("-v", "error", "-show_format", "clip.mp4")
+    assert outcome.stdout == "probe-output"
+    assert outcome.exit_code == 0
+    assert outcome.duration_seconds >= 0.0
+
+
+def test_run_records_environment_keys_without_values(cmd_mox: CmdMox) -> None:
+    """The recorded overlay names keys only, never the secret values."""
+    cmd_mox.mock("ffprobe").with_env({"BEATCUE_TOKEN": "s3cret"}).returns(stdout="ok")
+
+    outcome = _runner().run(
+        CommandRequest(
+            "ffprobe",
+            ("-v", "error"),
+            TIMEOUT,
+            environment={"BEATCUE_TOKEN": "s3cret"},
+        )
+    )
+
+    assert outcome.environment_keys == ("BEATCUE_TOKEN",)
+    assert "s3cret" not in repr(outcome)
+
+
+def test_run_records_the_working_directory(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """The recorded outcome carries the working directory the caller chose."""
+    cmd_mox.mock("ffprobe").returns(stdout="ok")
+
+    outcome = _runner().run(
+        CommandRequest("ffprobe", ("-v", "error"), TIMEOUT, cwd=tmp_path)
+    )
+
+    assert outcome.cwd == tmp_path
+
+
+def test_run_passes_standard_input_to_the_child(cmd_mox: CmdMox) -> None:
+    """Caller-supplied text reaches the child's standard input."""
+    cmd_mox.mock("ffprobe").with_stdin("payload").returns(stdout="ok")
+
+    outcome = _runner().run(
+        CommandRequest("ffprobe", (), TIMEOUT, stdin_text="payload")
+    )
+
+    assert outcome.succeeded
+
+
+def test_run_reports_a_non_zero_exit_as_an_outcome(cmd_mox: CmdMox) -> None:
+    """A non-zero exit is a result, not an exception."""
+    cmd_mox.mock("ffprobe").returns(stderr="bad media", exit_code=3)
+
+    outcome = _runner().run(CommandRequest("ffprobe", (), TIMEOUT))
+
+    assert not outcome.succeeded
+    assert outcome.exit_code == 3
+    assert outcome.stderr == "bad media"
+
+
+def test_run_rejects_a_program_outside_the_catalogue() -> None:
+    """An uncatalogued program is refused before a command is built."""
+    with pytest.raises(UnapprovedProgramError) as excinfo:
+        _runner().run(CommandRequest("curl", ("example.com",), TIMEOUT))
+
+    assert excinfo.value.program == "curl"
+
+
+def test_run_reports_a_missing_binary(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A catalogued program that is not installed raises the dependency error."""
+    empty_path = tmp_path / "empty-bin"
+    empty_path.mkdir()
+    monkeypatch.setenv("PATH", str(empty_path))
+
+    with pytest.raises(ExecutableNotFoundError) as excinfo:
+        _runner().run(CommandRequest("ffprobe", ("-version",), TIMEOUT))
+
+    assert excinfo.value.program == "ffprobe"
+
+
+@requires_real_media_tools
+def test_timeout_terminates_the_child_and_reports_partial_output() -> None:
+    """A run that exceeds its deadline raises with the partial streams."""
+    runner = _runner()
+    request = CommandRequest(
+        "ffmpeg",
+        (
+            "-nostdin",
+            "-v",
+            "error",
+            "-re",
+            "-progress",
+            "pipe:1",
+            "-nostats",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=duration=60",
+            "-f",
+            "null",
+            "-",
+        ),
+        2.0,
+    )
+
+    with pytest.raises(CommandTimeoutError) as excinfo:
+        runner.run(request)
+
+    assert excinfo.value.program == "ffmpeg"
+    assert excinfo.value.timeout_seconds == pytest.approx(2.0)
+    assert "frame=" in (excinfo.value.stdout or "")
+
+
+@requires_real_media_tools
+def test_run_bytes_returns_the_child_bytes() -> None:
+    """A byte-exact run captures raw PCM without decoding it."""
+    outcome = _runner().run_bytes(
+        CommandRequest(
+            "ffmpeg",
+            (
+                "-nostdin",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=0.1",
+                "-ac",
+                "1",
+                "-ar",
+                "16000",
+                "-f",
+                "s16le",
+                "-",
+            ),
+            TIMEOUT,
+        )
+    )
+
+    assert outcome.succeeded
+    assert len(outcome.stdout) == 3_200
+    assert outcome.stdout != b""

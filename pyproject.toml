@@ -472,3 +472,48 @@ package = true
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+# The composition root is the application's runtime entry point for media
+# adapters. Roadmap items 1.3.1, 3.1.1 and 3.1.3 build their services on the
+# objects it returns, so the adapters it constructs are live even though no
+# command-line entry point calls it yet.
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+parent = { name = "CuprumCommandRunner" }
+reason = "Implements the domain CommandRunner port; application services call run() and run_bytes() through the composition root."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+parent = { name = "FfprobeMediaProbe" }
+reason = "Implements the domain MediaProbe port; the application calls probe() through the composition root."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "method"
+parent = { name = "FfmpegAudioExtractor" }
+reason = "Implements the domain AudioExtractor port; the application calls extract_to_file() and extract_to_bytes() through the composition root."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "function"
+name = [
+    "_translate_failures",
+    "_require_success",
+    "_as_text_outcome",
+    "_request",
+    "_run",
+    "_parse",
+    "_section",
+    "_entries",
+    "_document",
+    "_duration",
+    "_stream",
+    "_optional_float",
+    "compose_media_adapters",
+]
+module = [
+    "beatcue.adapters.outbound.commands_cuprum",
+    "beatcue.adapters.outbound.media_ffprobe",
+    "beatcue.adapters.outbound.media_ffmpeg_audio",
+    "beatcue.config.compose",
+]
+reason = "Module-private helpers of the port adapters. They are reached only from the entry-point methods above, which the reference graph does not traverse into, so each reads as unreferenced."
+

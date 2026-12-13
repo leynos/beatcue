@@ -18,7 +18,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 MAKEFILE = (ROOT / "Makefile").read_text(encoding="utf-8")
-EXPECTED_PREPARE = "prepare --group dev"
+# The gates import the runtime `core` group (Cuprum and its peers), so the
+# development environment prepares both groups.
+EXPECTED_PREPARE = "prepare --group dev --extra core"
 EXPECTED_DEFAULT_GOAL = "all"
 # The targets that call the helper: (target, tools it runs, runs the project, and
 # whether make's own prerequisite graph must reach prepare; a target that reaches

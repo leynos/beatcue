@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - fixed argv only, no shell
 import tomllib
 import typing as typ
 from functools import lru_cache
 from pathlib import Path
 
+import pytest
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+FFPROBE = shutil.which("ffprobe")
+FFMPEG = shutil.which("ffmpeg")
+requires_real_media_tools = pytest.mark.skipif(
+    FFPROBE is None or FFMPEG is None,
+    reason="ffprobe and ffmpeg are required for real-process adapter tests",
+)
 
 PRODUCTION_BOUNDARY_GROUPS: tuple[tuple[str, str], ...] = (
     ("beatcue.domain", "domain"),
@@ -71,3 +82,64 @@ def hecate_group_for(module_name: str) -> HecateGroup | None:
     if not matching_groups:
         return None
     return max(matching_groups, key=matched_prefix_length)
+
+
+def _generate(path: Path, *arguments: str) -> None:
+    """Run ffmpeg to synthesize a deterministic media fixture."""
+    executable = typ.cast("str", FFMPEG)
+    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell, trusted fixture data
+        [executable, "-hide_banner", "-loglevel", "error", "-y", *arguments, str(path)],
+        check=True,
+        capture_output=True,
+    )
+
+
+@pytest.fixture
+def clip_with_audio(tmp_path: Path) -> Path:
+    """Return a short MP4 with one video stream and one audio stream."""
+    path = tmp_path / "with-audio.mp4"
+    _generate(
+        path,
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=160x120:rate=5:duration=2",
+        "-f",
+        "lavfi",
+        "-i",
+        "sine=frequency=440:sample_rate=48000:duration=2",
+        "-c:v",
+        "mpeg4",
+        "-q:v",
+        "8",
+        "-c:a",
+        "aac",
+        "-shortest",
+    )
+    return path
+
+
+@pytest.fixture
+def clip_without_audio(tmp_path: Path) -> Path:
+    """Return a short MP4 with a video stream and no audio stream."""
+    path = tmp_path / "video-only.mp4"
+    _generate(
+        path,
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=size=160x120:rate=5:duration=2",
+        "-c:v",
+        "mpeg4",
+        "-q:v",
+        "8",
+    )
+    return path
+
+
+@pytest.fixture
+def corrupt_media(tmp_path: Path) -> Path:
+    """Return a file whose bytes are not a media container."""
+    path = tmp_path / "not-media.mp4"
+    path.write_bytes(b"this is not a media file\n")
+    return path

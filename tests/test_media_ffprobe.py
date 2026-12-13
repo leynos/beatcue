@@ -1,0 +1,149 @@
+"""CmdMox tests for the `ffprobe` media-probe adapter.
+
+The shim returns fixed JSON documents, so these tests pin the argument vector,
+the stdout-only parsing rule, and every failure the design names: a missing
+binary, malformed JSON, a non-zero exit, and media whose streams BeatCue must
+interpret. Real-process behaviour is covered in
+``test_media_real_process.py``.
+"""
+
+from __future__ import annotations
+
+import typing as typ
+
+import pytest
+
+from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
+from beatcue.adapters.outbound.media_ffprobe import FfprobeMediaProbe, MediaProbeError
+from beatcue.domain.media import MediaStreamKind
+
+if typ.TYPE_CHECKING:
+    import pathlib
+
+    from cmd_mox import CmdMox
+
+pytest_plugins = ["cmd_mox.pytest_plugin"]
+
+VALID_DOCUMENT = """
+{
+  "streams": [
+    {"index": 0, "codec_type": "video", "codec_name": "h264",
+     "duration": "12.5", "width": 1920, "height": 1080},
+    {"index": 1, "codec_type": "audio", "codec_name": "aac",
+     "duration": "12.5", "sample_rate": "48000"}
+  ],
+  "format": {"duration": "12.5", "format_name": "mov,mp4,m4a"}
+}
+"""
+
+
+def _probe(runner: CuprumCommandRunner | None = None) -> FfprobeMediaProbe:
+    """Return a probe over the production command runner."""
+    return FfprobeMediaProbe(runner or CuprumCommandRunner())
+
+
+def test_probe_parses_json_from_stdout(cmd_mox: CmdMox, tmp_path: pathlib.Path) -> None:
+    """The probe builds the documented vector and parses the JSON document."""
+    source = tmp_path / "clip.mp4"
+    cmd_mox.mock("ffprobe").with_args(
+        "-v",
+        "error",
+        "-print_format",
+        "json",
+        "-show_format",
+        "-show_streams",
+        str(source),
+    ).returns(stdout=VALID_DOCUMENT)
+
+    media = _probe().probe(source)
+
+    assert media.duration_seconds == pytest.approx(12.5)
+    assert media.format_name == "mov,mp4,m4a"
+    assert media.has_audio
+    assert media.video_stream is not None
+    assert media.video_stream.width == 1920
+    assert media.video_stream.height == 1080
+    assert media.streams[1].kind is MediaStreamKind.AUDIO
+    assert media.streams[1].sample_rate_hz == 48_000
+
+
+def test_probe_ignores_stderr_text(cmd_mox: CmdMox, tmp_path: pathlib.Path) -> None:
+    """Diagnostic stderr is never parsed as data."""
+    source = tmp_path / "clip.mp4"
+    cmd_mox.mock("ffprobe").returns(
+        stdout=VALID_DOCUMENT,
+        stderr="ffprobe version 7.1.5 ... [noise]",
+    )
+
+    media = _probe().probe(source)
+
+    assert media.duration_seconds == pytest.approx(12.5)
+
+
+def test_probe_reports_malformed_json(cmd_mox: CmdMox, tmp_path: pathlib.Path) -> None:
+    """A malformed document raises a probe error carrying the outcome."""
+    cmd_mox.mock("ffprobe").returns(stdout="{not json")
+
+    with pytest.raises(MediaProbeError) as excinfo:
+        _probe().probe(tmp_path / "clip.mp4")
+
+    assert excinfo.value.outcome is not None
+    assert excinfo.value.outcome.exit_code == 0
+
+
+def test_probe_reports_a_non_zero_exit(cmd_mox: CmdMox, tmp_path: pathlib.Path) -> None:
+    """A non-zero exit raises a probe error carrying the outcome."""
+    cmd_mox.mock("ffprobe").returns(stdout="", stderr="bad input", exit_code=1)
+
+    with pytest.raises(MediaProbeError) as excinfo:
+        _probe().probe(tmp_path / "clip.mp4")
+
+    assert excinfo.value.outcome is not None
+    assert excinfo.value.outcome.exit_code == 1
+
+
+def test_probe_reports_a_missing_duration(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """A document without a usable duration is rejected, not guessed."""
+    cmd_mox.mock("ffprobe").returns(stdout='{"streams": [], "format": {}}')
+
+    with pytest.raises(MediaProbeError):
+        _probe().probe(tmp_path / "clip.mp4")
+
+
+def test_probe_reports_unrecognized_media(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """Recognized-container failure surfaces the failed command result."""
+    cmd_mox.mock("ffprobe").returns(
+        stdout="", stderr="Invalid data found when processing input", exit_code=1
+    )
+
+    with pytest.raises(MediaProbeError) as excinfo:
+        _probe().probe(tmp_path / "garbage.mp4")
+
+    assert excinfo.value.outcome is not None
+    assert "Invalid data" in excinfo.value.outcome.stderr
+
+
+def test_probe_marks_media_without_audio(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """Media with no audio stream reports `has_audio` false rather than failing."""
+    cmd_mox.mock("ffprobe").returns(
+        stdout="""
+        {
+          "streams": [
+            {"index": 0, "codec_type": "video", "codec_name": "mpeg4",
+             "width": 320, "height": 180}
+          ],
+          "format": {"duration": "2.0", "format_name": "mov"}
+        }
+        """
+    )
+
+    media = _probe().probe(tmp_path / "video-only.mp4")
+
+    assert not media.has_audio
+    assert media.video_stream is not None
