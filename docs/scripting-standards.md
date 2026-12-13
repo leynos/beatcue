@@ -38,9 +38,9 @@ as a default.
 - External processes are invoked via [`cuprum`][cuprum-guide] v0.2.0-beta3 to
   provide typed, allowlist-based command execution rather than ad-hoc shell
   strings. Pin `cuprum==0.2.0b3` in the script's PEP 723 dependency block or
-  the project's dependencies. A catalogue restricts which programs a script
-  may build commands for, but registering an interpreter such as `sh`, `bash`
-  or `python` still permits arbitrary code through caller-supplied arguments.
+  the project's dependencies. A catalogue restricts which programs a script may
+  build commands for, but registering an interpreter such as `sh`, `bash` or
+  `python` still permits arbitrary code through caller-supplied arguments.
   Review the executable policy and validate caller-supplied arguments
   separately.
 - File‑system interactions use `pathlib.Path`. Higher‑level operations (for
@@ -135,23 +135,23 @@ def main(
     build_dir = (outdir or (project_root / "dist")) / name
 
     if dry_run:
-        print(json.dumps({
-            "name": name,
-            "version": version,
-            "target": target,
-            "formats": formats,
-            "man_paths": [str(p) for p in (man_paths or [])],
-            "deb_depends": deb_depends,
-            "rpm_depends": rpm_depends,
-            "build_dir": str(build_dir),
-        }))
+        print(
+            json.dumps({
+                "name": name,
+                "version": version,
+                "target": target,
+                "formats": formats,
+                "man_paths": [str(p) for p in (man_paths or [])],
+                "deb_depends": deb_depends,
+                "rpm_depends": rpm_depends,
+                "build_dir": str(build_dir),
+            })
+        )
         return
 
     build_dir.mkdir(parents=True, exist_ok=True)
     with scoped(catalogue=CATALOGUE):
-        result = sh.make(TOFU)("plan").run_sync(
-            context=ExecutionContext(cwd=build_dir)
-        )
+        result = sh.make(TOFU)("plan").run_sync(context=ExecutionContext(cwd=build_dir))
     if not result.ok:
         raise SystemExit(result.exit_code)
 
@@ -185,10 +185,10 @@ Guidance:
 ## cuprum: typed command execution
 
 All new and updated scripts that launch external processes must use cuprum
-v0.2.0-beta3. Pin `cuprum==0.2.0b3` in the script's PEP 723 dependency block
-or the project's dependencies; `0.2.0b3` is the Python packaging spelling of
-v0.2.0-beta3. Do not add another command-execution library or call
-`subprocess` directly. These rules and examples follow the
+v0.2.0-beta3. Pin `cuprum==0.2.0b3` in the script's PEP 723 dependency block or
+the project's dependencies; `0.2.0b3` is the Python packaging spelling of
+v0.2.0-beta3. Do not add another command-execution library or call `subprocess`
+directly. These rules and examples follow the
 [tagged users' guide][cuprum-guide].
 
 Cuprum builds argument vectors without a shell. A catalogue declares known
@@ -212,8 +212,7 @@ PROJECT_CATALOGUE = ProgramCatalogue.from_programs(GIT, CARGO, name="project")
 Use `ProgramCatalogue.from_programs()` for a simple executable list. Use
 `ProgramCatalogue.from_project(ProjectSettings(...))` when project metadata,
 documentation locations, or noise rules are needed. Standalone scripts and
-tests should define a local catalogue containing only the programs they
-require.
+tests should define a local catalogue containing only the programs they require.
 
 ```python
 from project.utils.commands import GIT, PROJECT_CATALOGUE
@@ -272,8 +271,8 @@ and other execution failures remain exception paths.
 
 Execution settings belong on `run_sync()` or `run()`, not on the command
 builder. Pass directory and environment settings through `ExecutionContext`;
-pass `stdin`, `timeout` and `output` to the run method. Builder keywords
-such as `cwd=`, `env=` or `timeout=` raise `TypeError`.
+pass `stdin`, `timeout` and `output` to the run method. Builder keywords such as
+`cwd=`, `env=` or `timeout=` raise `TypeError`.
 
 ```python
 from pathlib import Path
@@ -344,9 +343,7 @@ CARGO = Program("cargo")
 CATALOGUE = ProgramCatalogue.from_programs(CARGO, name="build")
 
 with scoped(catalogue=CATALOGUE):
-    command = sh.make(CARGO)(
-        "build", "--release", target="x86_64-unknown-linux-gnu"
-    )
+    command = sh.make(CARGO)("build", "--release", target="x86_64-unknown-linux-gnu")
     assert command.argv == (
         "build",
         "--release",
@@ -381,10 +378,10 @@ if not result.ok:
 shortlog = result.stdout
 ```
 
-Prefer `run_concurrent()` for async command batches and
-`run_concurrent_sync()` for synchronous callers. Bound the number of children
-with `ConcurrentConfig(concurrency=...)`. Results follow submission order;
-inspect the aggregate `ok`, `results` and `failures`.
+Prefer `run_concurrent()` for async command batches and `run_concurrent_sync()`
+for synchronous callers. Bound the number of children with
+`ConcurrentConfig(concurrency=...)`. Results follow submission order; inspect
+the aggregate `ok`, `results` and `failures`.
 
 ```python
 from cuprum import (
@@ -541,12 +538,14 @@ def main(
         if not result.ok:
             raise SystemExit(result.exit_code)
 
-    print(json.dumps({
-        "bin_name": bin_name,
-        "version": version,
-        "formats": formats or [],
-        "dist": str(dist),
-    }))
+    print(
+        json.dumps({
+            "bin_name": bin_name,
+            "version": version,
+            "formats": formats or [],
+            "dist": str(dist),
+        })
+    )
 
 
 if __name__ == "__main__":
@@ -631,9 +630,7 @@ def test_git_tag_happy_path(cmd_mox, tmp_path):
 
 @pytest.mark.cmd_mox(auto_lifecycle=False)
 def test_git_tag_failure_surface_error(cmd_mox, tmp_path):
-    cmd_mox.mock("git").with_args("tag", "v1.2.3").returns(
-        exit_code=1, stderr="denied"
-    )
+    cmd_mox.mock("git").with_args("tag", "v1.2.3").returns(exit_code=1, stderr="denied")
 
     cmd_mox.replay()
     with scoped(catalogue=CATALOGUE):
@@ -665,9 +662,7 @@ def test_spy_and_record(cmd_mox, tmp_path):
 
     cmd_mox.replay()
     with scoped(catalogue=CATALOGUE):
-        sh.make(ECHO)("hello world").run_sync(
-            context=ExecutionContext(cwd=tmp_path)
-        )
+        sh.make(ECHO)("hello world").run_sync(context=ExecutionContext(cwd=tmp_path))
     cmd_mox.verify()
 
     # Inspect what happened
