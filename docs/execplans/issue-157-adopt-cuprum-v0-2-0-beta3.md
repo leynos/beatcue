@@ -87,3 +87,27 @@ exit, and by real-process tests against real `ffprobe` and `ffmpeg`.
 ## Outcomes & Retrospective
 
 (to be completed)
+
+## Progress update
+
+- [x] Implemented `CommandRunner`, `MediaProbe` and `AudioExtractor` ports and
+      their Cuprum-backed adapters; composition root in
+      `beatcue/config/compose.py`.
+- [x] Added CmdMox contract tests and independent real-process tests.
+- [x] Measured probe latency, extraction throughput, piped-vs-file memory and
+      cancellation teardown; recorded them in the postmortem.
+- [x] Updated the technical design, developers' guide, roadmap, AGENTS.md and
+      documentation index.
+- [ ] Scripting standards rewrite in progress (delegated).
+- [ ] Push and draft PR.
+
+## Measured findings (for the postmortem and PR)
+
+- Probe latency: Cuprum and plain `subprocess` are indistinguishable within
+  run-to-run variance (~170-230 ms mean, dominated by `ffprobe` startup).
+- Extraction: within noise; CPU-bound in `ffmpeg`.
+- Memory: piped delivery of 19.2 MB PCM raises peak RSS from ~38 MiB to
+  ~120 MiB; file-backed delivery stays flat. This decided the audio adapter
+  default.
+- Cancellation: Cuprum returns ~0.4 s after the deadline; lowering
+  `cancel_grace` did not remove it, matching the documented cleanup allowance.
