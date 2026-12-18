@@ -67,23 +67,61 @@ class TimeRange:
         InvalidDomainValueError
             If either bound is not finite or the range is negative or reversed.
         """
-        if not math.isfinite(self.start_seconds) or not math.isfinite(self.end_seconds):
-            msg = "time range bounds must be finite"
-            raise InvalidDomainValueError(msg)
-        if self.start_seconds < 0 or self.end_seconds < 0:
-            msg = "time range bounds must be non-negative"
-            raise InvalidDomainValueError(msg)
-        if self.start_seconds > self.end_seconds:
-            msg = "time range start must not exceed end"
-            raise InvalidDomainValueError(msg)
+        _validate_time_bounds(self.start_seconds, self.end_seconds)
 
 
-def _normalise_names(
-    pairs: tuple[tuple[str, typ.Any], ...],
+def _bounds_are_finite(start: float, end: float) -> bool:
+    """Return whether both range bounds are finite."""
+    return math.isfinite(start) and math.isfinite(end)
+
+
+def _bounds_are_non_negative(start: float, end: float) -> bool:
+    """Return whether both range bounds are non-negative."""
+    return start >= 0 and end >= 0
+
+
+def _validate_time_bounds(start: float, end: float) -> None:
+    """Validate finite, non-negative, ordered range bounds."""
+    if not _bounds_are_finite(start, end):
+        msg = "time range bounds must be finite"
+        raise InvalidDomainValueError(msg)
+    if not _bounds_are_non_negative(start, end):
+        msg = "time range bounds must be non-negative"
+        raise InvalidDomainValueError(msg)
+    if start > end:
+        msg = "time range start must not exceed end"
+        raise InvalidDomainValueError(msg)
+
+
+def _validated_pair_name(name: object, field_name: str, seen: set[str]) -> str:
+    """Return a validated pair name, rejecting blanks and duplicates."""
+    if not isinstance(name, str) or not name:
+        msg = f"{field_name} names must be non-empty strings"
+        raise InvalidDomainValueError(msg)
+    if name in seen:
+        msg = f"{field_name} name {name!r} is repeated"
+        raise InvalidDomainValueError(msg)
+    return name
+
+
+def _validate_pair_value[ValueT](
+    name: str,
+    value: ValueT,
+    field_name: str,
+    value_validator: cabc.Callable[[ValueT], bool] | None,
+) -> None:
+    """Validate one pair value when a validator was supplied."""
+    if value_validator is not None and not value_validator(value):
+        msg = f"{field_name} value for {name!r} is invalid"
+        raise InvalidDomainValueError(msg)
+
+
+def _normalise_names[ValueT](
+    pairs: tuple[tuple[str, ValueT], ...],
     *,
     field_name: str,
-    value_validator: cabc.Callable[[typ.Any], bool] | None = None,
-) -> tuple[tuple[str, typ.Any], ...]:
+    value_validator: cabc.Callable[[ValueT], bool] | None = None,
+) -> tuple[tuple[str, ValueT], ...]:
     """Validate and key-sort mapping-style pairs.
 
     Raises
@@ -92,19 +130,12 @@ def _normalise_names(
         If a name is empty or repeated, or a value is invalid.
     """
     seen: set[str] = set()
-    normalised: list[tuple[str, typ.Any]] = []
+    normalised: list[tuple[str, ValueT]] = []
     for name, value in pairs:
-        if not isinstance(name, str) or not name:
-            msg = f"{field_name} names must be non-empty strings"
-            raise InvalidDomainValueError(msg)
-        if name in seen:
-            msg = f"{field_name} name {name!r} is repeated"
-            raise InvalidDomainValueError(msg)
-        if value_validator is not None and not value_validator(value):
-            msg = f"{field_name} value for {name!r} is invalid"
-            raise InvalidDomainValueError(msg)
-        seen.add(name)
-        normalised.append((name, value))
+        validated_name = _validated_pair_name(name, field_name, seen)
+        _validate_pair_value(validated_name, value, field_name, value_validator)
+        seen.add(validated_name)
+        normalised.append((validated_name, value))
     normalised.sort(key=operator.itemgetter(0))
     return tuple(normalised)
 
@@ -144,18 +175,8 @@ class Cue:
             If an invariant such as a non-empty id, finite confidence in
             ``[0, 1]``, or unique key-sorted pairs is violated.
         """
-        if not isinstance(self.id, str) or not self.id.strip():
-            msg = "cue id must be a non-empty string"
-            raise InvalidDomainValueError(msg)
-        if not isinstance(self.label, str) or not self.label:
-            msg = "cue label must be a non-empty string"
-            raise InvalidDomainValueError(msg)
-        if not _is_finite_number(self.confidence):
-            msg = "cue confidence must be finite"
-            raise InvalidDomainValueError(msg)
-        if not 0.0 <= float(self.confidence) <= 1.0:
-            msg = "cue confidence must be within [0.0, 1.0]"
-            raise InvalidDomainValueError(msg)
+        _validate_cue_identity(self.id, self.label)
+        _validate_confidence(self.confidence)
         normalised_features = _normalise_names(
             self.features,
             field_name="cue feature",
@@ -168,6 +189,26 @@ class Cue:
         )
         object.__setattr__(self, "features", normalised_features)
         object.__setattr__(self, "provenance", normalised_provenance)
+
+
+def _validate_cue_identity(cue_id: object, label: object) -> None:
+    """Validate the cue's non-empty id and label."""
+    if not isinstance(cue_id, str) or not cue_id.strip():
+        msg = "cue id must be a non-empty string"
+        raise InvalidDomainValueError(msg)
+    if not isinstance(label, str) or not label:
+        msg = "cue label must be a non-empty string"
+        raise InvalidDomainValueError(msg)
+
+
+def _validate_confidence(confidence: object) -> None:
+    """Validate a finite confidence within the unit interval."""
+    if not _is_finite_number(confidence):
+        msg = "cue confidence must be finite"
+        raise InvalidDomainValueError(msg)
+    if not 0.0 <= float(typ.cast("float", confidence)) <= 1.0:
+        msg = "cue confidence must be within [0.0, 1.0]"
+        raise InvalidDomainValueError(msg)
 
 
 @dc.dataclass(frozen=True, slots=True, kw_only=True)

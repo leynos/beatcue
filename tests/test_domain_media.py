@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import pathlib
+import typing as typ
 
 import pytest
 
@@ -34,46 +35,42 @@ def test_valid_media_metadata_and_defaults() -> None:
     assert (media.width, media.height) == (64, 48)
 
 
-@pytest.mark.parametrize("duration", [0.0, -1.0, math.nan, math.inf])
-def test_media_metadata_rejects_invalid_duration(duration: float) -> None:
-    """Duration must be finite and positive."""
-    with pytest.raises(InvalidDomainValueError, match="duration"):
-        MediaMetadata(
-            source_path="clip.mp4",
-            duration_seconds=duration,
-            fps=4.0,
-            width=64,
-            height=48,
-            has_audio=False,
-        )
+def _metadata(**overrides: object) -> MediaMetadata:
+    """Build metadata from valid defaults with field overrides."""
+    fields: dict[str, object] = {
+        "source_path": "clip.mp4",
+        "duration_seconds": 1.0,
+        "fps": 4.0,
+        "width": 64,
+        "height": 48,
+        "has_audio": False,
+    }
+    fields.update(overrides)
+    return MediaMetadata(**typ.cast("dict[str, typ.Any]", fields))
 
 
-@pytest.mark.parametrize("fps", [0.0, -4.0, math.nan, math.inf])
-def test_media_metadata_rejects_invalid_fps(fps: float) -> None:
-    """Frame rate must be finite and positive."""
-    with pytest.raises(InvalidDomainValueError, match="fps"):
-        MediaMetadata(
-            source_path="clip.mp4",
-            duration_seconds=1.0,
-            fps=fps,
-            width=64,
-            height=48,
-            has_audio=False,
-        )
-
-
-@pytest.mark.parametrize(("width", "height"), [(0, 48), (64, 0), (-1, 48)])
-def test_media_metadata_rejects_invalid_dimensions(width: int, height: int) -> None:
-    """Dimensions must be positive integers."""
-    with pytest.raises(InvalidDomainValueError, match="dimensions"):
-        MediaMetadata(
-            source_path="clip.mp4",
-            duration_seconds=1.0,
-            fps=4.0,
-            width=width,
-            height=height,
-            has_audio=False,
-        )
+@pytest.mark.parametrize(
+    ("overrides", "match"),
+    [
+        ({"duration_seconds": 0.0}, "duration"),
+        ({"duration_seconds": -1.0}, "duration"),
+        ({"duration_seconds": math.nan}, "duration"),
+        ({"duration_seconds": math.inf}, "duration"),
+        ({"fps": 0.0}, "fps"),
+        ({"fps": -4.0}, "fps"),
+        ({"fps": math.nan}, "fps"),
+        ({"fps": math.inf}, "fps"),
+        ({"width": 0}, "dimensions"),
+        ({"height": 0}, "dimensions"),
+        ({"width": -1}, "dimensions"),
+    ],
+)
+def test_media_metadata_rejects_invalid_fields(
+    overrides: dict[str, object], match: str
+) -> None:
+    """Duration, frame rate, and dimensions each enforce their invariants."""
+    with pytest.raises(InvalidDomainValueError, match=match):
+        _metadata(**overrides)
 
 
 def test_pixel_buffer_accepts_exact_packed_rgb() -> None:

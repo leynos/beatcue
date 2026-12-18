@@ -38,19 +38,20 @@ def _is_forbidden_module(name: str | None) -> bool:
     return name is not None and name.split(".")[0] in FORBIDDEN_MODULES
 
 
-def _module_imports(tree: ast.AST) -> set[str]:
-    """Return forbidden modules imported by an AST."""
-    found: set[str] = set()
+def _imported_names(tree: ast.AST) -> set[str]:
+    """Return every module name imported by an AST."""
+    names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            found.update(
-                alias.name for alias in node.names if _is_forbidden_module(alias.name)
-            )
-        elif isinstance(node, ast.ImportFrom):
-            module = node.module
-            if _is_forbidden_module(module) and module is not None:
-                found.add(module)
-    return found
+            names.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            names.add(node.module)
+    return names
+
+
+def _module_imports(tree: ast.AST) -> set[str]:
+    """Return forbidden modules imported by an AST."""
+    return {name for name in _imported_names(tree) if _is_forbidden_module(name)}
 
 
 def scan_source(source: str) -> list[str]:

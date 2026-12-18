@@ -83,22 +83,59 @@ class ProbedMedia(typ.NamedTuple):
             (
                 stream
                 for stream in self.streams
-                if stream.kind is MediaStreamKind.VIDEO and not stream.attached_pic
+                if stream.kind is MediaStreamKind.VIDEO and stream.attached_pic is False
             ),
             None,
         )
 
 
+def _require_valid(*, condition: bool, message: str) -> None:
+    """Raise InvalidDomainValueError when a validation condition fails."""
+    if not condition:
+        raise InvalidDomainValueError(message)
+
+
 def _is_finite_positive(value: object) -> bool:
     """Return whether a value is a finite, strictly positive real number."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool):
         return False
-    return math.isfinite(float(value)) and float(value) > 0.0
+    if not isinstance(value, (int, float)):
+        return False
+    return all((math.isfinite(float(value)), float(value) > 0.0))
 
 
 def _is_positive_int(value: object) -> bool:
     """Return whether a value is a positive integer, excluding booleans."""
-    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+    if isinstance(value, bool):
+        return False
+    if not isinstance(value, int):
+        return False
+    return value > 0
+
+
+def _usable_video_stream(probed: ProbedMedia) -> ProbedStream:
+    """Return the usable video stream or raise a domain error."""
+    stream = probed.video_stream
+    if stream is None:
+        msg = "probed media has no usable video stream"
+        raise InvalidDomainValueError(msg)
+    return stream
+
+
+def _video_fps(stream: ProbedStream) -> float:
+    """Return the video stream frame rate or raise a domain error."""
+    if stream.fps is None:
+        msg = "probed video stream has no usable frame rate"
+        raise InvalidDomainValueError(msg)
+    return stream.fps
+
+
+def _video_dimensions(stream: ProbedStream) -> tuple[int, int]:
+    """Return the video stream dimensions or raise a domain error."""
+    if stream.width is None or stream.height is None:
+        msg = "probed video stream has no usable dimensions"
+        raise InvalidDomainValueError(msg)
+    return stream.width, stream.height
 
 
 @dc.dataclass(frozen=True, slots=True, kw_only=True)
@@ -120,15 +157,22 @@ class MediaMetadata:
         InvalidDomainValueError
             If duration, frame rate, or dimensions violate the invariant.
         """
-        if not _is_finite_positive(self.duration_seconds):
-            msg = "media duration must be finite and positive"
-            raise InvalidDomainValueError(msg)
-        if not _is_finite_positive(self.fps):
-            msg = "media fps must be finite and positive"
-            raise InvalidDomainValueError(msg)
-        if not _is_positive_int(self.width) or not _is_positive_int(self.height):
-            msg = "media dimensions must be positive integers"
-            raise InvalidDomainValueError(msg)
+        _require_valid(
+            condition=_is_finite_positive(self.duration_seconds),
+            message="media duration must be finite and positive",
+        )
+        _require_valid(
+            condition=_is_finite_positive(self.fps),
+            message="media fps must be finite and positive",
+        )
+        _require_valid(
+            condition=_is_positive_int(self.width),
+            message="media dimensions must be positive integers",
+        )
+        _require_valid(
+            condition=_is_positive_int(self.height),
+            message="media dimensions must be positive integers",
+        )
 
     @classmethod
     def from_probed(cls, probed: ProbedMedia) -> MediaMetadata:
@@ -154,22 +198,15 @@ class MediaMetadata:
         >>> MediaMetadata.from_probed(media).fps
         4.0
         """
-        stream = probed.video_stream
-        if stream is None:
-            msg = "probed media has no usable video stream"
-            raise InvalidDomainValueError(msg)
-        if stream.fps is None:
-            msg = "probed video stream has no usable frame rate"
-            raise InvalidDomainValueError(msg)
-        if stream.width is None or stream.height is None:
-            msg = "probed video stream has no usable dimensions"
-            raise InvalidDomainValueError(msg)
+        stream = _usable_video_stream(probed)
+        fps = _video_fps(stream)
+        width, height = _video_dimensions(stream)
         return cls(
             source_path=str(probed.source_path),
             duration_seconds=probed.duration_seconds,
-            fps=stream.fps,
-            width=stream.width,
-            height=stream.height,
+            fps=fps,
+            width=width,
+            height=height,
             has_audio=probed.has_audio,
         )
 
@@ -190,13 +227,18 @@ class PixelBuffer:
         InvalidDomainValueError
             If dimensions are not positive or the byte length does not match.
         """
-        if not _is_positive_int(self.width) or not _is_positive_int(self.height):
-            msg = "pixel buffer dimensions must be positive integers"
-            raise InvalidDomainValueError(msg)
+        _require_valid(
+            condition=_is_positive_int(self.width),
+            message="pixel buffer dimensions must be positive integers",
+        )
+        _require_valid(
+            condition=_is_positive_int(self.height),
+            message="pixel buffer dimensions must be positive integers",
+        )
         expected = self.width * self.height * 3
-        if not isinstance(self.data, bytes) or len(self.data) != expected:
-            msg = f"pixel buffer data must be {expected} bytes of packed RGB"
-            raise InvalidDomainValueError(msg)
+        message = f"pixel buffer data must be {expected} bytes of packed RGB"
+        _require_valid(condition=isinstance(self.data, bytes), message=message)
+        _require_valid(condition=len(self.data) == expected, message=message)
 
 
 @dc.dataclass(frozen=True, slots=True, kw_only=True)
@@ -214,6 +256,11 @@ class FrameSample:
         InvalidDomainValueError
             If the timestamp is not finite or negative.
         """
-        if not math.isfinite(self.timestamp_seconds) or self.timestamp_seconds < 0:
-            msg = "frame timestamp must be finite and non-negative"
-            raise InvalidDomainValueError(msg)
+        _require_valid(
+            condition=math.isfinite(self.timestamp_seconds),
+            message="frame timestamp must be finite and non-negative",
+        )
+        _require_valid(
+            condition=self.timestamp_seconds >= 0,
+            message="frame timestamp must be finite and non-negative",
+        )

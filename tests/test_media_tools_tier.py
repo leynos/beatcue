@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pathlib
+import re
 import typing as typ
 
 import pytest
@@ -102,26 +103,28 @@ def test_default_skip_reason_is_actionable() -> None:
     )
 
 
+_SCENARIO = re.compile(
+    r"(?P<tags>(?:^[ \t]*@\S+[^\n]*\n)+)^[ \t]*Scenario:[ \t]*(?P<name>[^\n]+)$",
+    re.MULTILINE,
+)
+
+
+def _marked_scenarios(feature: str) -> list[str]:
+    """Return scenario names whose preceding tags include ``@media_tools``."""
+    return [
+        match.group("name").strip()
+        for match in _SCENARIO.finditer(feature)
+        if "@media_tools" in match.group("tags").split()
+    ]
+
+
 def test_media_tools_feature_scenarios_are_marked() -> None:
     """Both real-tool scenarios carry the media_tools marker."""
     feature = (
         pathlib.Path(__file__).parent / "features" / "walking_skeleton.feature"
     ).read_text(encoding="utf-8")
-    lines = feature.splitlines()
-    marked_scenarios: list[str] = []
-    scenario: str | None = None
-    tags: list[str] = []
-    for line in lines:
-        stripped = line.strip()
-        if stripped.startswith("@"):
-            tags.append(stripped)
-        elif stripped.startswith("Scenario:"):
-            scenario = stripped
-            if any(tag == "@media_tools" for tag in tags):
-                marked_scenarios.append(scenario)
-            tags = []
-        elif stripped and not stripped.startswith("#"):
-            tags = []
+
+    marked_scenarios = _marked_scenarios(feature)
 
     assert len(marked_scenarios) == 2
     assert any("Real tools" in name for name in marked_scenarios)

@@ -553,6 +553,14 @@ reason = "Module-private helpers of the port adapters and the composition root. 
 
 [[tool.skylos.dead_code.entrypoints]]
 type = "function"
-name = ["_is_provenance_value"]
+name = [
+    "_is_provenance_value",
+    "_bounds_are_finite",
+    "_bounds_are_non_negative",
+    "_validate_time_bounds",
+    "_is_finite_number",
+    "_validate_cue_identity",
+    "_validate_confidence",
+]
 module = ["beatcue.domain.cues"]
-reason = "Validator passed by reference into _normalise_names; the reference graph does not follow callback-valued arguments."
+reason = "Validators reached from frozen-dataclass __post_init__ methods or passed by reference into _normalise_names; the reference graph does not traverse generated dataclass constructors or callback-valued arguments."

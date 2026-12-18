@@ -230,6 +230,35 @@ def _duration(
         ) from exc
 
 
+def _fraction_parts(text: str) -> tuple[int, int]:
+    """Split an ``ffprobe`` rational into its integer numerator and denominator."""
+    numerator_text, separator, denominator_text = text.partition("/")
+    if not separator:
+        msg = f"frame rate is not a fraction: {text!r}"
+        raise ValueError(msg)
+    try:
+        return int(numerator_text), int(denominator_text)
+    except ValueError as exc:
+        msg = f"frame rate is not a fraction: {text!r}"
+        raise ValueError(msg) from exc
+
+
+def _positive_rate(text: str, numerator: int, denominator: int) -> float:
+    """Turn a parsed rational into a validated positive frame rate."""
+    try:
+        rate = numerator / denominator
+    except ZeroDivisionError as exc:
+        msg = f"frame rate must be finite and positive, got {text!r}"
+        raise ValueError(msg) from exc
+    if numerator <= 0:
+        msg = f"frame rate must be finite and positive, got {text!r}"
+        raise ValueError(msg)
+    if not math.isfinite(rate) or rate <= 0:
+        msg = f"frame rate must be finite and positive, got {text!r}"
+        raise ValueError(msg)
+    return rate
+
+
 def parse_frame_rate(text: object) -> float:
     """Parse one `ffprobe` rational frame-rate string.
 
@@ -256,24 +285,8 @@ def parse_frame_rate(text: object) -> float:
     if not isinstance(text, str) or text in {"", "N/A"}:
         msg = f"frame rate is not a fraction: {text!r}"
         raise ValueError(msg)
-    numerator_text, separator, denominator_text = text.partition("/")
-    if not separator:
-        msg = f"frame rate is not a fraction: {text!r}"
-        raise ValueError(msg)
-    try:
-        numerator = int(numerator_text)
-        denominator = int(denominator_text)
-    except ValueError as exc:
-        msg = f"frame rate is not a fraction: {text!r}"
-        raise ValueError(msg) from exc
-    if denominator == 0 or numerator <= 0:
-        msg = f"frame rate must be finite and positive, got {text!r}"
-        raise ValueError(msg)
-    rate = numerator / denominator
-    if not math.isfinite(rate) or rate <= 0:
-        msg = f"frame rate must be finite and positive, got {text!r}"
-        raise ValueError(msg)
-    return rate
+    numerator, denominator = _fraction_parts(text)
+    return _positive_rate(text, numerator, denominator)
 
 
 def _frame_rate(entry: cabc.Mapping[str, object]) -> float | None:
