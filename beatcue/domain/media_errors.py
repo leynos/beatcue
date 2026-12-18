@@ -16,10 +16,21 @@ import dataclasses as dc
 import enum
 import typing as typ
 
+from beatcue.domain.errors import InputMediaError
+
 if typ.TYPE_CHECKING:
     import pathlib
 
     from beatcue.domain.ports import CommandOutcome
+
+
+__all__ = [
+    "AudioExtractionError",
+    "FailureDetail",
+    "MediaAdapterError",
+    "MediaFailure",
+    "MediaProbeError",
+]
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -47,6 +58,8 @@ class MediaFailure(enum.StrEnum):
     NON_OBJECT_DOCUMENT = "non_object_document"
     MISSING_DURATION = "missing_duration"
     NON_POSITIVE_DURATION = "non_positive_duration"
+    NO_VIDEO_STREAM = "no_video_stream"
+    MISSING_FRAME_RATE = "missing_frame_rate"
 
 
 _MESSAGES = {
@@ -65,10 +78,16 @@ _MESSAGES = {
     MediaFailure.NON_POSITIVE_DURATION: (
         "{program} reported a non-positive duration for {source}"
     ),
+    MediaFailure.NO_VIDEO_STREAM: (
+        "{program} reported no usable video stream for {source}"
+    ),
+    MediaFailure.MISSING_FRAME_RATE: (
+        "{program} reported no usable frame rate for {source}"
+    ),
 }
 
 
-class MediaAdapterError(Exception):
+class MediaAdapterError(InputMediaError):
     """A media adapter could not complete its work.
 
     Attributes

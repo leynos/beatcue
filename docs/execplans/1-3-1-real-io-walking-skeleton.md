@@ -316,15 +316,23 @@ git diff --name-only 9f219c8 -- . ':(exclude)docs/execplans' | wc -l
   ffprobe query) completed; review findings applied in this revision.
 - [x] (2026-11-17 16:10Z) Plan pushed; draft pull request
   [#142](https://github.com/leynos/beatcue/pull/142) opened for review.
-- [ ] Plan approved by the user (including decision D8).
-- [ ] `EP-M0` feasibility probes P5–P7 in the implementation environment.
-- [ ] `EP-M1` dependency self-reference and media-tools test tier.
-- [ ] `EP-M2` domain values, errors, and ports.
-- [ ] `EP-M3` command runner, ffprobe probe, and ffmpeg frame sampler.
-- [ ] `EP-M4` WebVTT cue writer.
-- [ ] `EP-M5` application use case, composition root, behavioural proof,
+- [x] Plan approved by the user (including decision D8).
+- [x] (2026-12-18) Rebased onto `origin/main` at `06ceb6c` (Cuprum
+  `0.2.0b3` adoption already on `main`).
+- [x] `EP-M0` feasibility probes P5–P7 in the implementation environment.
+  Covered by the existing `commands_cuprum` CmdMox and real-process tests
+  inherited from `main`; the new walking-skeleton tests exercise the same
+  boundary with a real host FFmpeg 7.1.5.
+- [x] `EP-M1` dependency self-reference and media-tools test tier. `main`
+  already installs the `core` extra in `.deps` and pins `cuprum==0.2.0b3` in the
+  `dev` group, so the self-reference was unnecessary; the tier module, marker,
+  fixture, and tests landed.
+- [x] `EP-M2` domain values, errors, and ports.
+- [x] `EP-M3` command runner, ffprobe probe, and ffmpeg frame sampler.
+- [x] `EP-M4` WebVTT cue writer.
+- [x] `EP-M5` application use case, composition root, behavioural proof,
   Makefile target, and CI job.
-- [ ] `EP-M6` documentation, ADR 0011, roadmap tick, and final gates.
+- [x] `EP-M6` documentation, ADR 0011, roadmap tick, and final gates.
 
 ## Surprises & discoveries
 
@@ -372,6 +380,53 @@ git diff --name-only 9f219c8 -- . ':(exclude)docs/execplans' | wc -l
   before gating. `uv_gate.py` is vendored, so the fix belongs upstream (it
   should disable uv's colour output when it queries the cache directory);
   report it to the user rather than patching locally.
+
+- Observation (2026-12-18): after rebasing onto `06ceb6c`, `origin/main`
+  already provides the Cuprum command boundary (`CommandRunner`,
+  `CommandRequest`, `CommandOutcome`, `CuprumCommandRunner`,
+  `commands_catalogue.py`, `FfprobeMediaProbe`, `FfmpegAudioExtractor`,
+  `ProbedMedia`, and their tests) pinned to `cuprum==0.2.0b3`, and the
+  `walking-skeleton` proof could be built by extending those types rather than
+  duplicating them. Impact: D17–D19 record the adaptation; the self-referencing
+  extra from D5 was not added because `.deps` already prepares
+  `--group dev --extra core` and `pyproject.toml` already lists
+  `cuprum==0.2.0b3` in `dev`.
+
+- Observation (2026-12-18): the implemented walking skeleton uses the narrowed
+  `ffprobe -v error -of json -show_entries ...` vector from D2/EP-M3. The
+  captured fixture `tests/fixtures/ffprobe/solid-colour-mpeg4.json` matches
+  that output exactly on the host's FFmpeg 7.1.5 (`/usr/bin/ffprobe`). The
+  probe still returns `ProbedMedia`; `MediaMetadata.from_probed` converts it
+  for the application, keeping `origin/main`'s existing `FfprobeMediaProbe`
+  contract and tests.
+
+- Observation (2026-12-18): `media_ffprobe.py` exceeded the 400-line ceiling
+  after adding mapping helpers, so the pure parsing helpers moved to
+  `beatcue/adapters/outbound/media_ffprobe_parse.py`; `media_ffprobe.py`
+  re-exports `parse_duration`, `parse_ffprobe_document`, and
+  `parse_frame_rate`. Impact: one additional production file, and the probe
+  tests remain in `tests/test_media_ffprobe.py`.
+
+- Observation (2026-12-18): under the full parallel suite the existing
+  `test_timeout_terminates_the_child_and_reports_partial_output` could reach a
+  two-second deadline before `ffmpeg` had emitted its first progress line on a
+  loaded host. The test deadline was raised to five seconds while still
+  asserting partial output and timeout translation; the child still runs far
+  longer than the deadline.
+
+- Observation (2026-12-18): the test tier is active on the implementation host
+  (`ffprobe` and `ffmpeg` 7.1.5 are installed), so `make test-media` runs two
+  real-tool scenarios and reports two passed, zero skipped. `make test` reports
+  338 passed, 1 skipped (the CI-only availability guard in
+  `tests/test_media_real_process.py`); snapshots are reproducible with
+  `pytest -n0 --snapshot-update`.
+
+- Observation (2026-12-18): the branch-owned change exceeds the pre-rebase
+  tolerance estimates (production ~1,600 net lines against 950; tests ~2,500
+  net lines against 1,600; 37 non-ExecPlan files against 44). The overrun is
+  from the pre-existing Cuprum 0.2 adoption baseline, the added pure-parser
+  module required by the 400-line rule, and comprehensive property/BDD tests;
+  the file-count limit is still met. This is recorded as deviation D19.
 
 ## Decision log
 
@@ -567,12 +622,76 @@ git diff --name-only 9f219c8 -- . ':(exclude)docs/execplans' | wc -l
   the crash in every test environment. Date/Author: 2026-11-17, planning agent,
   after panel review.
 
+- D17. Decision (2026-12-18, implementation after rebase): keep the
+  `origin/main` Cuprum 0.2 types and catalogue rather than recreating the
+  plan's pre-0.2 signatures. `CuprumCommandRunner(catalogue=...)` uses
+  `commands_catalogue.build_catalogue()`; `CommandRequest` and `CommandOutcome`
+  are `NamedTuple`s from the adopted boundary; timeout enforcement is Cuprum's
+  native sync timeout with `ExecutionContext.cancel_grace`; the running-loop
+  refusal is translated from `RunningEventLoopError` to
+  `CommandRunnerContextError`. Rationale: user instruction to keep external
+  command execution on `origin/main`'s Cuprum implementation; compatibility
+  aliases preserve the plan's names (`ExecutableNotFoundError`,
+  `CommandNotAllowedError`). Date/Author: 2026-12-18, implementation agent.
+
+- D18. Decision (2026-12-18, implementation): `FfprobeMediaProbe` keeps
+  returning `ProbedMedia` and the application normalizes it with
+  `MediaMetadata.from_probed`; the probe uses the plan's narrowed
+  `-of json -show_entries` vector and resolves the source path; pure parsing
+  lives in `media_ffprobe_parse.py` to satisfy the 400-line module limit.
+  Rationale: preserves the existing `main` adapter contract while delivering
+  the plan's bounded-output invariant and keeping every module under 400 lines.
+  Date/Author: 2026-12-18, implementation agent.
+
+- D19. Decision (2026-12-18, implementation): accept and record the tolerance
+  overrun rather than expand the approved scope further or compress tests
+  artificially. Exact branch-owned counts are recorded in
+  `Outcomes & retrospective`; the 44-file ceiling remains met. Date/Author:
+  2026-12-18, implementation agent.
+
 ## Outcomes & retrospective
 
-Not started. At completion, record: the CI run in which `make test-media`
-passed (link), the final line and file counts per category, any exported name
-whose only callers are tests, whether the `FORCE_COLOR` issue was reported
-upstream, and lessons for 2.1.1, 2.2.2, 3.1.1, and 3.1.2.
+Implemented on 2026-12-18 on branch `1-3-1-real-io-walking-skeleton`, rebased
+onto `06ceb6c`.
+
+- Local validation: `make check-fmt`, `make typecheck`, `make lint`, and
+  `make test` pass (`338 passed, 1 skipped`; the skip is
+  `test_real_media_tools_are_available_in_ci` outside CI). `make test-media`
+  passes on the host with FFmpeg 7.1.5: two real-tool scenarios passed, zero
+  skipped. `mbake validate Makefile` passes; workflow contract tests pass.
+- Behaviour: the walking skeleton probes with the narrowed `ffprobe` vector,
+  samples one PPM frame lazily, builds one provisional `keyframe` cue with
+  mean-RGB features, and atomically writes a WebVTT file. The shimmed BDD
+  scenario snapshots `WEBVTT` output with mean colour `(49, 100, 201)`; the
+  real-tool scenario asserts the mean within 12 of `(51, 102, 204)`.
+- Exported names whose only callers are tests (or future roadmap items):
+  `parse_ppm`, `parse_frame_rate`, `parse_duration`, `parse_ffprobe_document`,
+  and the WebVTT renderer helpers are library seeds for later roadmap work;
+  production `__all__` declarations keep them live for Skylos. The skeleton use
+  case, `ChannelMeans`/`channel_means`, `media_tools` helpers, and the
+  provisional `CueKind.KEYFRAME` are proof-only and must be revisited or
+  deleted as recorded in ADR 0011.
+- Host counts (branch-owned diff against `origin/main`, including untracked
+  files, excluding snapshots and fixture JSON from line counts): production
+  `beatcue/` net +1,599 lines across 13 files; tests net +2,495 lines across 16
+  files; configuration +41 lines across 3 files; documentation +~260 lines
+  across 7 files plus this plan; 37 non-ExecPlan files against the 44-file
+  limit. Snapshots: `tests/__snapshots__/test_writers_webvtt.ambr` and
+  `tests/__snapshots__/test_walking_skeleton_bdd.ambr`.
+- Deviations: D5 self-reference not added (already covered by `main`'s
+  `.deps` and dev pin); D6 uses Cuprum 0.2 native timeout/cancellation and
+  running-loop translation; D17–D19 record the rebase adaptation and tolerance
+  overrun. The `FORCE_COLOR` hazard remains in vendored `scripts/uv_gate.py`
+  (gates use `env -u FORCE_COLOR`); it was not patched locally.
+- Lessons for later items: 2.1.1 must extend the keyword-only/sorted-pair
+  domain records; 2.2.2 extends the WebVTT writer seed rather than adding a
+  second renderer and must settle provisional `KEYFRAME`; 3.1.1 can reuse
+  `parse_ffprobe_document`; 3.1.2 replaces `FfmpegFrameSampler` (OpenCV is the
+  main candidate) and must handle sparse/variable-frame-rate streams without
+  early termination; 3.3.2 replaces `RunWalkingSkeleton` and retargets the
+  media-tools scenario.
+- Pending at handoff: hosted pull-request CI (`walking-skeleton` job) and
+  review equilibrium; these are owned by `pr-babysitting`.
 
 ## Context and orientation
 
@@ -1594,12 +1713,15 @@ the OpenCV sampler remains 3.1.2's main candidate.
 
 ## Interfaces and dependencies
 
-No new third-party distributions. Cuprum (via the `core` extra) is imported
-only in `commands_cuprum.py`. Elsewhere only the standard library is used
-(`dataclasses`, `enum`, `fractions`, `json`, `math`, `os`, `pathlib`,
-`tempfile`, `typing`, `asyncio`, `importlib`).
+No new third-party distributions beyond the `origin/main` baseline. Cuprum
+(`cuprum==0.2.0b3`, already in the `dev` group and the `core` extra on `main`)
+is imported only in `commands_catalogue.py` and `commands_cuprum.py`; the
+composition root imports that adapter lazily through `importlib`. Elsewhere
+only the standard library is used (`dataclasses`, `enum`, `fractions`, `json`,
+`math`, `os`, `pathlib`, `tempfile`, `typing`, `importlib`).
 
-Domain signatures (all frozen, slotted, keyword-only dataclasses):
+Domain signatures (frozen, slotted, keyword-only dataclasses except the adopted
+Cuprum boundary `NamedTuple`s):
 
 ```python
 # beatcue/domain/media.py
@@ -1672,21 +1794,26 @@ class WriteResult:
     cue_count: int
 
 
-@dc.dataclass(frozen=True, slots=True, kw_only=True)
-class CommandRequest:
+class CommandRequest(typ.NamedTuple):
     program: str
-    arguments: tuple[str, ...]
+    argv: tuple[str, ...]
     timeout_seconds: float
     cwd: pathlib.Path | None = None
-    env_overlay: tuple[tuple[str, str], ...] = ()
+    environment: cabc.Mapping[str, str] | None = None
+    stdin_text: str | None = None
 
 
-@dc.dataclass(frozen=True, slots=True, kw_only=True)
-class CommandOutcome:
-    request: CommandRequest
+class CommandOutcome(typ.NamedTuple):
+    program: str
+    argv: tuple[str, ...]
+    cwd: pathlib.Path | None
+    environment_keys: tuple[str, ...]
+    timeout_seconds: float
     exit_code: int
     stdout: str
     stderr: str
+    duration_seconds: float
+    resolved_path: str | None
 
 
 class MediaProbe(typ.Protocol):
@@ -1705,6 +1832,7 @@ class CueWriter(typ.Protocol):
 
 class CommandRunner(typ.Protocol):
     def run(self, request: CommandRequest) -> CommandOutcome: ...
+    def run_bytes(self, request: CommandRequest) -> BytesCommandOutcome: ...
 ```
 
 `Cue.__post_init__` sorts and validates the pairs (unique names, finite feature
@@ -1765,24 +1893,29 @@ Adapter signatures:
 # beatcue/adapters/outbound/commands_cuprum.py
 class CuprumCommandRunner:
     def __init__(
-        self, *, allowed_programs: frozenset[str], cancel_grace_seconds: float = 0.5
+        self,
+        catalogue: ProgramCatalogue | None = None,
+        *,
+        cancel_grace_seconds: float = 0.5,
     ) -> None: ...
     def run(self, request: CommandRequest) -> CommandOutcome: ...
+    def run_bytes(self, request: CommandRequest) -> BytesCommandOutcome: ...
 
 
 # beatcue/adapters/outbound/media_ffprobe.py
-REQUIRED_PROGRAMS: frozenset[str]  # {"ffprobe"}
-
-
 class FfprobeMediaProbe:
     def __init__(
         self, runner: CommandRunner, *, timeout_seconds: float = 30.0
     ) -> None: ...
-    def probe(self, source: pathlib.Path) -> MediaMetadata: ...
+    def probe(self, source: pathlib.Path) -> ProbedMedia: ...
 
 
-def parse_ffprobe_document(text: str, source: pathlib.Path) -> MediaMetadata: ...
-def parse_frame_rate(text: str) -> float: ...
+# beatcue/adapters/outbound/media_ffprobe_parse.py
+def parse_ffprobe_document(
+    text: str, source: pathlib.Path, *, outcome: CommandOutcome | None = None
+) -> ProbedMedia: ...
+def parse_frame_rate(text: object) -> float: ...
+def parse_duration(value: object) -> float: ...
 
 
 # beatcue/adapters/outbound/frames_ffmpeg.py
@@ -1827,13 +1960,16 @@ lands.
 
 File inventory (39 files; the limit in `Tolerances` is 44):
 
-- Production (10 new): `beatcue/domain/errors.py`, `beatcue/domain/media.py`,
-  `beatcue/domain/cues.py`, `beatcue/domain/ports.py`,
-  `beatcue/application/walking_skeleton.py`,
-  `beatcue/adapters/outbound/commands_cuprum.py`,
-  `beatcue/adapters/outbound/media_ffprobe.py`,
+- Production (12 new/modified): `beatcue/domain/errors.py`,
+  `beatcue/domain/media.py`, `beatcue/domain/cues.py`,
+  `beatcue/domain/ports.py`, `beatcue/domain/command_errors.py`,
+  `beatcue/domain/media_errors.py`, `beatcue/application/walking_skeleton.py`,
+  `beatcue/adapters/outbound/commands_cuprum.py` (modified on `main`),
+  `beatcue/adapters/outbound/media_ffprobe.py` (modified on `main`),
+  `beatcue/adapters/outbound/media_ffprobe_parse.py`,
   `beatcue/adapters/outbound/frames_ffmpeg.py`,
-  `beatcue/adapters/outbound/writers_webvtt.py`, `beatcue/config/compose.py`.
+  `beatcue/adapters/outbound/writers_webvtt.py`, and
+  `beatcue/config/compose.py` (modified on `main`).
 - Tests (15 new, 3 modified): new `tests/media_tools.py`,
   `tests/test_media_tools_tier.py`, `tests/test_domain_errors.py`,
   `tests/test_domain_media.py`, `tests/test_domain_cues.py`,

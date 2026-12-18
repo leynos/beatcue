@@ -37,6 +37,11 @@ hello from Python
 This confirms that the editable package can be imported. It does not perform
 video analysis yet.
 
+An internal walking skeleton now proves video probing, single-frame sampling,
+and WebVTT writing through the package's boundaries. No user command is
+available for it yet; the planned commands will need `ffprobe` and `ffmpeg` on
+`PATH`.
+
 ## Optional dependency groups
 
 BeatCue declares optional dependency groups for planned runtime capabilities.

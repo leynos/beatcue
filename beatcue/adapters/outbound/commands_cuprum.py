@@ -35,6 +35,7 @@ from cuprum import (
     ExecutionContext,
     Program,
     ProgramCatalogue,
+    RunningEventLoopError,
     SafeCmd,
     StdinInput,
     TimeoutExpired,
@@ -44,6 +45,7 @@ from cuprum import (
 
 from beatcue.adapters.outbound.commands_catalogue import build_catalogue
 from beatcue.domain.command_errors import (
+    CommandRunnerContextError,
     CommandSpawnError,
     CommandTimeoutError,
     ExecutableNotFoundError,
@@ -118,6 +120,8 @@ class CuprumCommandRunner:
             If the process could not be started for another reason.
         CommandTimeoutError
             If the deadline expired; partial output is carried on the error.
+        CommandRunnerContextError
+            If called from inside a running event loop.
         """
         result = _translate_failures(request, lambda: self._run_text(request))
         # A CapturedResult always carries strings; an explicit-options
@@ -163,6 +167,8 @@ class CuprumCommandRunner:
             If the process could not be started for another reason.
         CommandTimeoutError
             If the deadline expired; partial output is carried on the error.
+        CommandRunnerContextError
+            If called from inside a running event loop.
         """
         result = _translate_failures(request, lambda: self._run_bytes(request))
         return BytesCommandOutcome(
@@ -244,6 +250,8 @@ def _translate_failures[ResultT](
     """Run ``command``, translating Cuprum failures into domain errors."""
     try:
         return command()
+    except RunningEventLoopError as exc:
+        raise CommandRunnerContextError(request.program) from exc
     except TimeoutExpired as exc:
         raise CommandTimeoutError(
             request.program,

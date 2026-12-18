@@ -1,0 +1,22 @@
+{
+    "programs": [
+
+    ],
+    "streams": [
+        {
+            "index": 0,
+            "codec_type": "video",
+            "width": 64,
+            "height": 48,
+            "r_frame_rate": "4/1",
+            "avg_frame_rate": "4/1",
+            "duration": "1.000000",
+            "disposition": {
+                "attached_pic": 0
+            }
+        }
+    ],
+    "format": {
+        "duration": "1.000000"
+    }
+}

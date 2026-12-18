@@ -22,6 +22,7 @@ exhaustive listing of every file.
 |   |-- execplans/
 |   `-- rfcs/       # created with the first RFC
 |-- tests/
+|   |-- __snapshots__/
 |   |-- features/
 |   `-- fixtures/
 |-- AGENTS.md
@@ -84,8 +85,10 @@ progress.
 ### `tests/`
 
 Automated tests live here. Unit and architecture tests sit at the top level of
-`tests/`, behaviour specifications live under `tests/features/`, and shared
-test data or support files live under `tests/fixtures/`.
+`tests/`, behaviour specifications live under `tests/features/`, shared test
+data or support files live under `tests/fixtures/`, and syrupy snapshots live
+under `tests/__snapshots__/`. Captured `ffprobe` JSON documents used by the
+probe mapping tests live in `tests/fixtures/ffprobe/`.
 
 ### Root configuration files
 
