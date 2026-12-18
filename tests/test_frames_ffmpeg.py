@@ -156,6 +156,7 @@ def test_sample_invokes_once_per_frame_and_removes_temp_directory(
     assert all(path.name.startswith("beatcue-frame-") for path in directories)
     args = invocations[0].args
     assert list(args[:2]) == ["-nostdin", "-hide_banner"]
+    assert args.index("-noautorotate") < args.index("-i")
     assert args[args.index("-i") + 1] == str(source.resolve())
     assert args[args.index("-map") + 1] == "0:V:0"
     assert args[args.index("-ss") + 1] == "0.000000"

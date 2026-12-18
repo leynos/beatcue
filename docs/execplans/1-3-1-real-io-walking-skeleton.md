@@ -140,8 +140,10 @@ working. No public command-line interface (CLI) is added (decision D3).
   `.rules/python-exception-design-raising-handling-and-logging.md`).
 - Command timeout plus cancellation grace must stay below the pytest timeout
   of 30 seconds (`pyproject.toml` `[tool.pytest.ini_options]`): tests and the
-  media-tools scenarios construct the skeleton with
-  `command_timeout_seconds=10.0`, and the runner's grace is 0.5 seconds.
+  media-tools scenarios construct the skeleton and real-process adapters with
+  10-second deadlines (`MEDIA_PROCESS_TIMEOUT_SECONDS`), fixture generation
+  uses the same 10-second `subprocess.run` timeout, and the runner's grace is
+  0.5 seconds.
 - Do not implement scope owned by later roadmap items beyond the minimum the
   skeleton needs: cue sorting and fusion invariants and the remaining design §7
   fields (2.1.x), BeatCue JSON (2.2.1), partial-output marking and the full
@@ -361,6 +363,13 @@ git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
   checks; 10 s proof deadlines; tolerance counts reconciled and escalated; and
   per-obligation non-vacuity evidence recorded. Local gates pass; four
   `media_tools` tests pass.
+- [x] (2026-12-19) CodeRabbit assessment repairs for `c707d8a`: disabled
+  FFmpeg autorotation in the sampler with `-noautorotate` before `-i` and added
+  a real-binary rotation-metadata dimension check; bounded every real-process
+  adapter deadline and fixture generation at 10 s; preserved probe command
+  source/reason, exposed `MediaAdapterError.reason`, and added the bounded
+  last-2,000-character stderr tail to non-zero exit messages with tests. Local
+  gates pass; five `media_tools` tests pass.
 
 ## Surprises & discoveries
 
@@ -469,23 +478,40 @@ git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
 
 - Observation (2026-12-18): the test tier is active on the implementation host
   (`ffprobe` and `ffmpeg` 7.1.5 are installed), so `make test-media` runs four
-  `media_tools` tests (two BDD real-tool scenarios plus real stream-selection
-  and exact-cap exhaustion checks) and reports four passed, zero skipped.
-  `make test` reports 347 passed, 1 skipped (the CI-only availability guard in
+  `media_tools` tests at the first assessment-repair head (two BDD real-tool
+  scenarios plus real stream-selection and exact-cap exhaustion checks) and
+  reported four passed, zero skipped; `make test` reported 347 passed, 1
+  skipped (the CI-only availability guard in
   `tests/test_media_real_process.py`); focused CmdMox/parser/snapshot tests
-  pass; snapshots are reproducible with `pytest -n0 --snapshot-update`.
+  passed; snapshots are reproducible with `pytest -n0 --snapshot-update`.
 
-- Observation (2026-12-18): measured against the live branch-owned base
-  `06ceb6c`, the change is 48 non-ExecPlan files, production +1,778 net lines
-  across 13 files, tests +2,840 net lines across 23 files (excluding snapshots
-  and fixture JSON), configuration +49 net lines, and documentation +320 net
-  lines across 7 files. The approved tolerances are 44 files, 950 production,
-  1,600 tests, 90 configuration, and 550 documentation, so files (48 vs 44),
-  production, and tests exceed their triggers; configuration and documentation
-  are within budget. Against the planning-era `9f219c8` base the diff is 77
-  files and includes later `main` changes, so it is not branch-owned. This
-  overrun was escalated in D19; user acceptance of the expanded scope is not
-  assumed.
+- Observation (2026-12-18; counts updated 2026-12-19): measured against the
+  live branch-owned base `06ceb6c`, the change is 48 non-ExecPlan files,
+  production +1,806 net lines across 13 files, tests +2,964 net lines across 23
+  test paths (20 counted files; snapshots and fixture JSON are excluded),
+  configuration +49 net lines, and documentation +333 net lines across 7 files.
+  The approved tolerances are 44 files, 950 production, 1,600 tests, 90
+  configuration, and 550 documentation, so files (48 vs 44), production, and
+  tests exceed their triggers; configuration and documentation are within
+  budget. Against the planning-era `9f219c8` base the diff is 77 files and
+  includes later `main` changes, so it is not branch-owned. This overrun was
+  escalated in D19; user acceptance of the expanded scope is not assumed.
+
+- Observation (2026-12-19): FFmpeg autorotation swaps PPM dimensions when a
+  display matrix is present. On host FFmpeg 7.1.5, a 64x48 fixture created by
+  copying with `-display_rotation 90` probes as 64x48 with rotation side data
+  90; default `ffmpeg` decode emits `P6 48 64`, while `-noautorotate` before
+  `-i` emits `P6 64 48`. The sampler now passes `-noautorotate`, and
+  `test_probe_and_sampler_match_coded_dimensions_with_rotation` guards the
+  invariant.
+
+- Observation (2026-12-19): `MediaAdapterError` now exposes `.reason`, probe
+  command-launch failures preserve `source` and `reason`, and non-zero exit
+  messages append at most the last 2,000 characters of `outcome.stderr` while
+  the full output remains on `outcome`. All real-process adapter constructors
+  and `tests/conftest.py` fixture generation use 10-second deadlines below
+  pytest's 30-second timeout. After the repairs, `make test-media` reports five
+  passed and zero skipped, and `make test` reports 350 passed, 1 skipped.
 
 ## Decision log
 
@@ -709,19 +735,19 @@ git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
   standard output and failing malformed metadata at the probe boundary.
   Date/Author: 2026-12-18, implementation agent.
 
-- D19. Decision (2026-12-18, implementation; revised after assessment): record
+- D19. Decision (2026-12-18, implementation; revised after assessments): record
   the tolerance overrun accurately and escalate it rather than compress tests
   artificially or rewrite the approved budgets. Against live base `06ceb6c` the
-  branch-owned diff is 48 non-ExecPlan files (limit 44), +1,778 production
-  lines (limit 950), +2,840 test lines (limit 1,600), +49 configuration lines
-  (limit 90), and +320 documentation lines (limit 550). The 77-file diff
+  branch-owned diff is 48 non-ExecPlan files (limit 44), +1,806 production
+  lines (limit 950), +2,964 test lines (limit 1,600), +49 configuration lines
+  (limit 90), and +333 documentation lines (limit 550). The 77-file diff
   against planning base `9f219c8` includes later `main` commits and is
   main-inclusive, not branch-owned. **Escalation:** the file, production, and
   test overruns require user acceptance or a scope decision; this entry by the
   implementation agent is not user acceptance. Owner: user. Next action: accept
   the revised tolerances or direct a reduction; work continues under the user's
   explicit instruction to complete the implementation and merge. Date/Author:
-  2026-12-18, implementation agent.
+  2026-12-18, implementation agent; counts updated 2026-12-19.
 
 - D20. Decision (2026-12-18, assessment repair): apply the CodeRabbit
   ExecPlan-assessment corrections: emit the required blank line after the WebVTT
@@ -736,28 +762,42 @@ git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
   obligation. Rationale: assessment findings on the prior head `9ce8307`.
   Date/Author: 2026-12-18, implementation agent.
 
+- D21. Decision (2026-12-19, assessment repair): apply the findings on
+  `c707d8a`: pass `-noautorotate` before `-i` so sampled PPM width and height
+  match the probe's coded stream dimensions for rotated media; bound every
+  real-process adapter deadline and fixture generation at 10 s
+  (`MEDIA_PROCESS_TIMEOUT_SECONDS`) below pytest's 30 s timeout; pass source
+  into `media_ffprobe._run`, expose `reason` on `MediaAdapterError`, and
+  include at most the last 2,000 characters of stderr in non-zero exit
+  messages; add real-binary rotation and diagnostics tests and update ADR 0011
+  and the developers' guide. Rationale: assessment findings on `c707d8a`;
+  tolerance overrun escalation in D19 remains subject to a user decision.
+  Date/Author: 2026-12-19, implementation agent.
+
 ## Outcomes & retrospective
 
-Implemented on 2026-12-18 on branch `1-3-1-real-io-walking-skeleton`, rebased
-onto `06ceb6c`.
+Implemented on 2026-12-18, with assessment repairs on 2026-12-19, on branch
+`1-3-1-real-io-walking-skeleton`, rebased onto `06ceb6c`.
 
 - Local validation: `make check-fmt`, `make typecheck`, `make lint`, and
-  `make test` pass (`347 passed, 1 skipped`; the skip is
+  `make test` pass (`350 passed, 1 skipped`; the skip is
   `test_real_media_tools_are_available_in_ci` outside CI). `make test-media`
-  passes on the host with FFmpeg 7.1.5: four `media_tools` tests passed (two
-  real-tool BDD scenarios plus real stream-selection and exact-cap exhaustion
-  checks), zero skipped. `mbake validate Makefile` passes; workflow contract
-  tests pass. The media-tools negative control with `ffprobe`/`ffmpeg` hidden
-  from `PATH` fails under `BEATCUE_REQUIRE_MEDIA_TOOLS=1` (1 error) and skips
-  permissively (1 skipped).
+  passes on the host with FFmpeg 7.1.5: five `media_tools` tests passed (two
+  real-tool BDD scenarios, real stream-selection, rotated-video dimensions, and
+  exact-cap exhaustion checks), zero skipped. `mbake validate Makefile` passes;
+  workflow contract tests pass. The media-tools negative control with
+  `ffprobe`/`ffmpeg` hidden from `PATH` fails under
+  `BEATCUE_REQUIRE_MEDIA_TOOLS=1` (1 error) and skips permissively (1 skipped).
 - Behaviour: the walking skeleton probes with the expanded `ffprobe` query
   preserving `format_name`, `codec_name`, and `sample_rate_hz`, rejects
-  unusable video metadata at the probe boundary, samples one PPM frame lazily
-  with `-map 0:V:0` and exact-cap end-of-stream handling, builds one provisional
-  `keyframe` cue with mean-RGB features, and atomically writes a WebVTT file
-  whose header obeys the required blank line after `WEBVTT`. The shimmed BDD
-  scenario snapshots `WEBVTT` output with mean colour `(49, 100, 201)`; the
-  real-tool scenario asserts the mean within 12 of `(51, 102, 204)`.
+  unusable video metadata at the probe boundary, exposes probe `source`,
+  `reason`, and a bounded stderr diagnostic in non-zero exit messages, samples
+  one PPM frame lazily with `-noautorotate` and `-map 0:V:0` and exact-cap
+  end-of-stream handling, builds one provisional `keyframe` cue with mean-RGB
+  features, and atomically writes a WebVTT file whose header obeys the required
+  blank line after `WEBVTT`. The shimmed BDD scenario snapshots `WEBVTT` output
+  with mean colour `(49, 100, 201)`; the real-tool scenario asserts the mean
+  within 12 of `(51, 102, 204)`.
 - Exported names whose only callers are tests (or future roadmap items):
   `parse_ppm`, `parse_frame_rate`, `parse_duration`, `parse_ffprobe_document`,
   and the WebVTT renderer helpers are library seeds for later roadmap work;
@@ -767,16 +807,16 @@ onto `06ceb6c`.
   deleted as recorded in ADR 0011.
 - Host counts (branch-owned diff against `06ceb6c`, including untracked files,
   excluding snapshots and fixture JSON from line counts): 48 non-ExecPlan files
-  against the 44-file limit; production `beatcue/` net +1,778 lines across 13
-  files; tests net +2,840 lines across 23 files; configuration +49 lines across
-  3 files; documentation +320 lines across 7 files plus this plan. Against
-  planning base `9f219c8` the diff is 77 files and includes later `main`
-  changes, so it is not branch-owned. Snapshots:
+  against the 44-file limit; production `beatcue/` net +1,806 lines across 13
+  files; tests net +2,964 lines across 23 test paths (20 counted files);
+  configuration +49 lines across 3 files; documentation +333 lines across 7
+  files plus this plan. Against planning base `9f219c8` the diff is 77 files
+  and includes later `main` changes, so it is not branch-owned. Snapshots:
   `tests/__snapshots__/test_writers_webvtt.ambr` and
   `tests/__snapshots__/test_walking_skeleton_bdd.ambr`.
 - Deviations: D5 self-reference not added (already covered by `main`'s
   `.deps` and dev pin); D6 uses Cuprum 0.2 native timeout/cancellation and
-  running-loop translation; D17–D20 record the rebase adaptation, tolerance
+  running-loop translation; D17–D21 record the rebase adaptation, tolerance
   overrun escalation (user decision pending on the overrun), and assessment
   repairs. The `FORCE_COLOR` hazard remains in vendored `scripts/uv_gate.py`
   (gates use `env -u FORCE_COLOR`); it was not patched locally.
@@ -789,9 +829,10 @@ onto `06ceb6c`.
   media-tools scenario.
 - Hosted CI on candidate `9ce8307`: run
   <https://github.com/leynos/beatcue/actions/runs/50399330932> passed both
-  `lint-test` and `walking-skeleton`. The assessment-repair candidate's hosted
-  CI and review equilibrium are tracked in PR #142 by `pr-babysitting`; the
-  local gates above are current for this revision.
+  `lint-test` and `walking-skeleton`; candidate `c707d8a` passed both jobs in
+  run `50406108132`. The 2026-12-19 assessment-repair candidate's hosted CI and
+  review equilibrium are tracked in PR #142 by `pr-babysitting`; the local
+  gates above are current for this revision.
 
 ## Context and orientation
 
@@ -1049,11 +1090,15 @@ family (§14: `4` means dependency).
   preserved. A document with no such video stream (including `{}` and
   cover-art-only audio files), a selected video stream without usable frame
   rate, or one without positive dimensions raises `MediaProbeError`; the probe
-  adapter attaches the request source and command outcome to that error.
+  adapter attaches the request source, the reason (or bounded stderr diagnostic
+  for a non-zero exit), and command outcome to that error. A translated
+  command-launch failure also preserves source and reason, and a non-zero exit
+  message appends at most the last 2,000 characters of stderr.
 - `INV-probe-stream-match` (REQ-probe, REQ-sample): `FfmpegFrameSampler`
   requests stream `0:V:0`, the same first non-attached video stream that
-  `ProbedMedia.video_stream` selects, and its frame dimensions match that
-  stream.
+  `ProbedMedia.video_stream` selects, and passes `-noautorotate` before `-i` so
+  its decoded PPM frame dimensions match that stream's coded width and height
+  even when display-matrix rotation metadata is present.
 - `INV-vtt-timestamp` (REQ-write): `format_timestamp(ms)` produces
   `HH:MM:SS.mmm` with at least two hour digits, and an independent parser in
   the test recovers `ms` exactly for all `0 <= ms < 10^9`.
@@ -1178,13 +1223,18 @@ family (§14: `4` means dependency).
   missing fps; missing/zero dimensions), CmdMox argument-vector checks, and a
   Hypothesis property over `num/den` rate strings. Artefacts:
   `tests/test_media_ffprobe_parse.py`, `tests/test_media_ffprobe.py`,
-  `tests/test_frames_ffmpeg.py`, and the real-binary multi-stream check in
-  `tests/test_media_real_process.py`. Non-vacuity: each fallback branch has a
-  dedicated row whose expected value differs from the primary branch; the
-  unusable-metadata rows assert `MISSING_FRAME_RATE` or `MISSING_DIMENSIONS`
-  plus source and outcome; the ffmpeg argument assertion requires `-map` to be
-  followed by `0:V:0`; the real two-video fixture makes a default-selection
-  implementation decode 64×48 stream 1 instead of 16×16 stream 0.
+  `tests/test_frames_ffmpeg.py`, and the real-binary multi-stream and rotated
+  fixtures in `tests/test_media_real_process.py`. Non-vacuity: each fallback
+  branch has a dedicated row whose expected value differs from the primary
+  branch; the unusable-metadata rows assert `MISSING_FRAME_RATE` or
+  `MISSING_DIMENSIONS` plus source and outcome; the non-zero-exit test asserts
+  source, reason, and the stderr diagnostic; a 2,500-character stderr test
+  proves only the last 2,000 characters reach the message; the command-launch
+  failure test asserts source and reason; the ffmpeg argument assertion requires
+  `-noautorotate` before `-i` and `-map` followed by `0:V:0`; the real
+  two-video fixture makes a default-selection implementation decode 64×48
+  stream 1 instead of 16×16 stream 0; and the rotated 64×48 fixture makes an
+  autorotating implementation emit 48×64 rather than 64×48.
 
 - Obligation: `INV-vtt-timestamp`, `INV-vtt-rounding`, `INV-vtt-order`,
   `INV-vtt-payload`, and `INV-vtt-syntax`. Method: Hypothesis properties with
@@ -1232,7 +1282,10 @@ family (§14: `4` means dependency).
   rejects one that ignores the end-of-stream rule; the two cap tests
   distinguish clean exact-cap termination from a further frame; the real
   multi-stream dimensions distinguish `0:V:0` from FFmpeg's default
-  highest-resolution choice.
+  highest-resolution choice; the rotated fixture distinguishes `-noautorotate`
+  from FFmpeg's default autorotation; and all real-process adapter constructors
+  and fixture generation use the 10-second `MEDIA_PROCESS_TIMEOUT_SECONDS`
+  bound below pytest's 30-second timeout.
 
 - Obligation: `L-writer-atomic`.
   Method: pytest examples: existing target without overwrite (content kept,
@@ -1275,7 +1328,7 @@ family (§14: `4` means dependency).
   `tests/test_walking_skeleton_bdd.py`, `tests/test_media_real_process.py`,
   `tests/__snapshots__/test_walking_skeleton_bdd.ambr`. Evidence: the CI job
   runs `make test-media` with `BEATCUE_REQUIRE_MEDIA_TOOLS=1`; on the
-  implementation host, four `media_tools` tests passed, zero skipped.
+  implementation host, five `media_tools` tests passed, zero skipped.
   Non-vacuity: with `ffprobe` and `ffmpeg` hidden from `PATH`,
   `BEATCUE_REQUIRE_MEDIA_TOOLS=1` makes a marked real-process test fail
   (observed: 1 error) while permissive mode skips it (observed: 1 skipped); see
@@ -1469,9 +1522,11 @@ Assigned: `GAP-subprocess`, `REQ-probe`, `REQ-sample`, `L-runner-translation`,
    `origin/main`'s contract while keeping tags and file names out of error
    messages. A non-zero exit raises `MediaProbeError` carrying the outcome; its
    message includes the exit status and at most the last 2,000 characters of
-   standard error, which is never parsed as data. Pure parsing rejects a
-   selected video stream without usable frame rate or dimensions at the probe
-   boundary as `MediaProbeError` with source and outcome attached. Red:
+   standard error (also exposed as `reason`), which is never parsed as data.
+   Translated command-launch failures preserve `source` and `reason`, and every
+   media error exposes `reason`. Pure parsing rejects a selected video stream
+   without usable frame rate or dimensions at the probe boundary as
+   `MediaProbeError` with source and outcome attached. Red:
    `tests/test_media_ffprobe.py` and `tests/test_media_ffprobe_parse.py` per
    `INV-probe-mapping`, plus a CmdMox argument-vector check, non-zero exit,
    malformed JSON, and metadata rejection. Store the expanded captured document
@@ -1483,20 +1538,24 @@ Assigned: `GAP-subprocess`, `REQ-probe`, `REQ-sample`, `L-runner-translation`,
    whose per-frame command vector is:
 
    ```plaintext
-   ffmpeg -nostdin -hide_banner -loglevel error -ss <t:.6f> -i <absolute source path>
+   ffmpeg -nostdin -hide_banner -loglevel error -noautorotate -ss <t:.6f> -i <absolute source path>
      -map 0:V:0 -frames:v 1 -an -f image2 -c:v ppm -pix_fmt rgb24 -update 1 -n <tmp>/frame.ppm
    ```
 
    `<tmp>` is a fresh `tempfile.TemporaryDirectory(prefix="beatcue-frame-")`
    per invocation, closed before each yield. `-map 0:V:0` selects the first
-   non-attached video stream, matching `ProbedMedia.video_stream`. The sampler
+   non-attached video stream, matching `ProbedMedia.video_stream`, and
+   `-noautorotate` before `-i` keeps the decoded PPM dimensions on the coded
+   stream dimensions when display rotation side data is present. The sampler
    probes one frame at index `max_samples`: an exact-cap stream ends cleanly
    via the end-of-stream rule, while a further frame raises
    `FrameSamplingError`. It also exposes the pure helper
    `parse_ppm(data) -> PixelBuffer`. `sample_fps` must be finite and positive
    (`InvalidDomainValueError`). Red: `tests/test_frames_ffmpeg.py` per
    `INV-ppm-roundtrip`, `INV-probe-stream-match`, and `L-sampler-lazy`, plus
-   non-zero exit and real-binary checks in `tests/test_media_real_process.py`.
+   non-zero exit and real-binary checks (including rotated video dimensions) in
+   `tests/test_media_real_process.py`; real-process adapters and fixture
+   generation use 10-second command deadlines.
 
 Media paths are passed as `str(source.resolve())`: absolute paths begin with
 `/`, so FFmpeg cannot read them as options or protocol URLs.
@@ -1760,9 +1819,9 @@ Behavioural acceptance:
   starts with `WEBVTT`, then a blank line and `NOTE Generated by BeatCue`,
   contains one cue `00:00:00.000 --> 00:00:00.250`, and its payload's `mean_r`,
   `mean_g`, and `mean_b` are within 12 of 51, 102, and 204.
-- On the implementation host (FFmpeg 7.1.5), `make test` passes with 347 passed
+- On the implementation host (FFmpeg 7.1.5), `make test` passes with 350 passed
   and 1 skipped (`test_real_media_tools_are_available_in_ci` outside CI), and
-  `make test-media` reports four passed and zero skipped.
+  `make test-media` reports five passed and zero skipped.
 - With `ffprobe` and `ffmpeg` hidden from `PATH`,
   `BEATCUE_REQUIRE_MEDIA_TOOLS=1` fails a marked real-process test (observed: 1
   error) while permissive mode skips it (observed: 1 skipped), confirming the
@@ -1866,7 +1925,7 @@ arguments, so it contains no file name):
 }
 ```
 
-### Non-vacuity evidence observed (2026-12-18 assessment repair)
+### Non-vacuity evidence observed (2026-12-18; reassessment 2026-12-19)
 
 The following is the observed evidence for every `Verification plan`
 obligation. Earlier "seeded fault … must fail" statements in
@@ -1900,13 +1959,21 @@ in `make test` unless stated otherwise.
   `sample_rate_hz` and `codec_name`; fallback, cover-art, and missing structure
   rows passed; and the three `test_probe_rejects_unusable_video_metadata` rows
   (`missing-fps`, `missing-dimensions`, `zero-width`) raised `MediaProbeError`
-  with the expected failure kind, source, and outcome.
+  with the expected failure kind, source, and outcome. The reassessment added
+  `test_probe_reports_a_non_zero_exit` (source, reason, stderr tail),
+  `test_probe_bounds_the_non_zero_stderr_diagnostic` (2,500-character stderr,
+  only the last 2,000 appear), `test_probe_wraps_a_command_failure` (source and
+  reason preserved), and
+  `test_media_probe_error_records_source_reason_and_outcome`; all passed.
 - `INV-probe-stream-match`: the CmdMox argument check in
   `test_sample_invokes_once_per_frame_and_removes_temp_directory` required
-  `-map 0:V:0`; real-binary
+  `-noautorotate` before `-i` and `-map 0:V:0`; real-binary
   `test_probe_and_sampler_select_the_same_real_video_stream` verified probe and
   sampler both selected 16×16 stream 0 from a two-video fixture whose second
-  stream is 64×48, and the first frame was red, not blue.
+  stream is 64×48, and the first frame was red, not blue; real-binary
+  `test_probe_and_sampler_match_coded_dimensions_with_rotation` verified a
+  64×48 fixture with 90-degree display rotation probes as 64×48 and samples as
+  64×48 (an autorotating decode emits 48×64).
 - `INV-vtt-timestamp`, `INV-vtt-rounding`, `INV-vtt-order`,
   `INV-vtt-payload`: timestamp Hypothesis round trip, Decimal half-up oracle,
   tie example `0.0005`, both widening examples, Hypothesis cue bounds, always-
@@ -1926,7 +1993,8 @@ in `make test` unless stated otherwise.
   `FrameSamplingError` after two invocations. Real-binary
   `test_sampler_exhausts_a_real_stream_at_the_exact_cap` returned ten frames at
   0.0–1.8 s for a two-second 5 fps fixture and terminated cleanly at
-  `max_samples=10`.
+  `max_samples=10`; the reassessment bound it and all real-process adapter
+  constructors plus fixture generation at 10 s.
 - `L-writer-atomic`: new-target, no-overwrite, overwrite, ENOSPC-cleanup, and
   link-race tests all passed, with directory emptiness asserted on failures.
 - `L-composition`: adapter types, shared runner allowlist, timeout propagation,
@@ -1941,11 +2009,12 @@ in `make test` unless stated otherwise.
   same command without strict mode exited 0 with 1 skipped.
 - `INV-no-subprocess`: production AST scan passed and the inline forbidden-form
   scanner tests passed.
-- `REQ-proof`: `make test-media` passed four `media_tools` tests with zero
+- `REQ-proof`: `make test-media` passed five `media_tools` tests with zero
   skipped (`test_sampler_exhausts_a_real_stream_at_the_exact_cap`,
   `test_probe_and_sampler_select_the_same_real_video_stream`,
+  `test_probe_and_sampler_match_coded_dimensions_with_rotation`,
   `test_real_tools_build_a_one_cue_webvtt_file`, and
-  `test_non_media_file_is_rejected_by_the_real_probe`); `make test` passed 347
+  `test_non_media_file_is_rejected_by_the_real_probe`); `make test` passed 350
   tests with 1 CI-guard skip.
 
 Expert-panel review (2026-11-17): Pandalump and Telefono (structure and
@@ -2246,6 +2315,11 @@ File inventory (39 files; the limit in `Tolerances` is 44):
   and syntax validation, probe field preservation and validation, stream
   mapping, cap end-of-stream semantics, proof deadlines, real-binary checks,
   tolerance accounting/escalation, and per-obligation non-vacuity evidence.
+- 2026-12-19: ExecPlan assessment repair (D21). Disabled FFmpeg autorotation
+  with `-noautorotate`, added a real-binary rotated-dimension test, bounded all
+  real-process deadlines and fixture generation at 10 s, completed probe
+  diagnostics (source, reason, bounded stderr), refreshed tolerance counts, and
+  updated ADR 0011 and the developers' guide.
 - 2026-11-17: expert-panel revision. Fixed the lost `\u003e` escape text
   (D9); compacted the domain to four modules and generated the fixture at test
   time (D13), lowering the file inventory from about 56 to 39 and the

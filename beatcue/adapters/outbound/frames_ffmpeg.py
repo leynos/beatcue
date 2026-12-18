@@ -134,6 +134,11 @@ class FfmpegFrameSampler:
                     "-hide_banner",
                     "-loglevel",
                     "error",
+                    # Disable FFmpeg's default autorotation so a display matrix
+                    # cannot swap the decoded frame's width and height away
+                    # from the coded dimensions the probe reports for this
+                    # stream.
+                    "-noautorotate",
                     "-ss",
                     f"{timestamp:.6f}",
                     "-i",

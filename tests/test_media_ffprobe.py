@@ -104,14 +104,38 @@ def test_probe_reports_malformed_json(cmd_mox: CmdMox, tmp_path: pathlib.Path) -
 
 
 def test_probe_reports_a_non_zero_exit(cmd_mox: CmdMox, tmp_path: pathlib.Path) -> None:
-    """A non-zero exit raises a probe error carrying the outcome."""
+    """A non-zero exit carries the outcome, source, reason, and diagnostic."""
+    source = tmp_path / "clip.mp4"
     cmd_mox.mock("ffprobe").returns(stdout="", stderr="bad input", exit_code=1)
 
     with pytest.raises(MediaProbeError) as excinfo:
-        _probe().probe(tmp_path / "clip.mp4")
+        _probe().probe(source)
 
-    assert excinfo.value.outcome is not None
-    assert excinfo.value.outcome.exit_code == 1
+    error = excinfo.value
+    assert error.outcome is not None
+    assert error.outcome.exit_code == 1
+    assert error.source == source
+    assert error.reason == "bad input"
+    assert str(error).endswith(": bad input")
+
+
+def test_probe_bounds_the_non_zero_stderr_diagnostic(
+    cmd_mox: CmdMox, tmp_path: pathlib.Path
+) -> None:
+    """Only the last 2,000 stderr characters enter the error message."""
+    source = tmp_path / "clip.mp4"
+    stderr = "DROP-MARKER-" + "x" * 2_500 + "-TAIL"
+    tail = stderr[-2_000:]
+    cmd_mox.mock("ffprobe").returns(stdout="", stderr=stderr, exit_code=2)
+
+    with pytest.raises(MediaProbeError) as excinfo:
+        _probe().probe(source)
+
+    error = excinfo.value
+    assert error.source == source
+    assert error.reason == tail
+    assert "DROP-MARKER-" not in str(error)
+    assert str(error).endswith(tail)
 
 
 def test_probe_reports_a_missing_duration(
@@ -238,6 +262,8 @@ def test_probe_wraps_a_command_failure(tmp_path: pathlib.Path) -> None:
     """A runner failure that is not a non-zero exit becomes a probe error."""
     from beatcue.domain.command_errors import CommandSpawnError
 
+    source = tmp_path / "clip.mp4"
+
     class _FailingRunner:
         """A runner whose text route always fails to start."""
 
@@ -252,11 +278,14 @@ def test_probe_wraps_a_command_failure(tmp_path: pathlib.Path) -> None:
             raise AssertionError(msg)
 
     with pytest.raises(MediaProbeError) as excinfo:
-        FfprobeMediaProbe(typ.cast("CommandRunner", _FailingRunner())).probe(
-            tmp_path / "clip.mp4"
-        )
+        FfprobeMediaProbe(typ.cast("CommandRunner", _FailingRunner())).probe(source)
 
-    assert excinfo.value.failure is MediaFailure.COMMAND
+    error = excinfo.value
+    assert error.failure is MediaFailure.COMMAND
+    assert error.source == source
+    assert error.outcome is None
+    assert error.reason == "could not start 'ffprobe': permission denied"
+    assert "permission denied" in str(error)
 
 
 @pytest.mark.parametrize(

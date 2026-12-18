@@ -91,7 +91,7 @@ class FfprobeMediaProbe:
         >>> probe.probe(Path("clip.mp4")).duration_seconds > 0  # doctest: +SKIP
         True
         """
-        outcome = _run(self._runner, _request(source, self._timeout))
+        outcome = _run(source, self._runner, _request(source, self._timeout))
         if not outcome.succeeded:
             raise MediaProbeError(
                 MediaFailure.EXIT_NON_ZERO,
@@ -121,7 +121,9 @@ def _request(source: pathlib.Path, timeout_seconds: float) -> CommandRequest:
     )
 
 
-def _run(runner: CommandRunner, request: CommandRequest) -> CommandOutcome:
+def _run(
+    source: pathlib.Path, runner: CommandRunner, request: CommandRequest
+) -> CommandOutcome:
     """Run a probe command, converting a command failure into a probe error."""
     try:
         return runner.run(request)
@@ -130,5 +132,5 @@ def _run(runner: CommandRunner, request: CommandRequest) -> CommandOutcome:
     except CommandError as exc:
         raise MediaProbeError(
             MediaFailure.COMMAND,
-            FailureDetail(PROGRAM, reason=str(exc), cause=exc),
+            FailureDetail(PROGRAM, source=source, reason=str(exc), cause=exc),
         ) from exc

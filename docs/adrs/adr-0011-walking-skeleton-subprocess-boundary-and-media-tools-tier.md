@@ -61,7 +61,9 @@ _Table 1: Walking-skeleton boundary and test-tier options._
   stops when FFmpeg exits 0 without creating a file. It maps `0:V:0`, the first
   non-attached video stream, so it samples the same stream
   `ProbedMedia.video_stream` describes rather than FFmpeg's default
-  highest-resolution choice. It probes one frame past `max_samples` (default
+  highest-resolution choice, and passes `-noautorotate` before `-i` so a
+  display matrix cannot swap the decoded PPM dimensions away from the probe's
+  coded stream dimensions. It probes one frame past `max_samples` (default
   2,400, the design's 10.1 frame budget): an exact-cap stream ends cleanly,
   while a further frame raises `FrameSamplingError`. This is a skeleton-only
   sampler: at the design bounds it can spawn about 2,400 processes and move
@@ -71,9 +73,11 @@ _Table 1: Walking-skeleton boundary and test-tier options._
   `format_name`, `codec_name`, and audio `sample_rate` in addition to timing
   and dimensions, preserving the existing `ProbedMedia` contract, and rejects a
   selected video stream without usable frame rate or dimensions at the probe
-  boundary with source and command outcome attached. The WebVTT header emits
-  the required blank line after `WEBVTT` (`WEBVTT\n\nNOTE ...`) and the tests
-  validate the file-body grammar independently of snapshots.
+  boundary with source, reason, and command outcome attached. A non-zero exit
+  message includes at most the last 2,000 characters of standard error, and
+  translated command failures preserve the source path and reason. The WebVTT
+  header emits the required blank line after `WEBVTT` (`WEBVTT\n\nNOTE ...`)
+  and the tests validate the file-body grammar independently of snapshots.
 - **Proof through a test tier (D4).** The `media_tools` pytest marker identifies
   tests that need the real binaries. `BEATCUE_REQUIRE_MEDIA_TOOLS` accepts
   unset, empty, or `0` (skip when a tool is absent), `1` (fail when a tool is
@@ -81,7 +85,9 @@ _Table 1: Walking-skeleton boundary and test-tier options._
   on any other value. `make test-media` runs the tier with strict mode. A
   separate `walking-skeleton` CI job runs on `ubuntu-24.04`, installs FFmpeg
   from the Ubuntu archive with retries, reports both versions, and runs
-  `make test-media`. The coverage lane is unchanged.
+  `make test-media`. Real-process tests and fixture generation use 10-second
+  command deadlines, below pytest's 30-second timeout, so a stalled child is
+  cleaned up before pytest stops the test. The coverage lane is unchanged.
 - **Capability and error mapping (D5, D6, D16).** Cuprum is pinned as
   `cuprum==0.2.0b3`; the composition root imports its adapter lazily and turns
   a missing `core` extra into `DependencyUnavailableError`. Every request

@@ -246,12 +246,16 @@ Adapter layout:
   contains the pure document mapping. The request preserves `format_name`,
   `codec_name`, and audio `sample_rate` for callers of `ProbedMedia`, and the
   parser rejects a selected video stream without usable frame rate or
-  dimensions at the probe boundary with source and command outcome attached.
-  Standard error is diagnostic text and is never parsed as data.
+  dimensions at the probe boundary with source, reason, and command outcome
+  attached. Standard error is diagnostic text and is never parsed as data; a
+  non-zero exit message includes at most its last 2,000 characters, and
+  translated command failures preserve the source path and reason.
 - `beatcue/adapters/outbound/frames_ffmpeg.py` samples one PPM frame per
   invocation through the runner, validates the PPM header and payload, and
   exposes the pure `parse_ppm` helper. It maps `0:V:0` so it samples the same
   first non-attached video stream that `ProbedMedia.video_stream` selects, and
+  passes `-noautorotate` before `-i` so display-matrix rotation cannot swap the
+  decoded PPM dimensions away from the probe's coded stream dimensions. It
   probes one frame past `max_samples` so an exact-cap stream ends cleanly while
   a further frame raises `FrameSamplingError`.
 - `beatcue/adapters/outbound/media_ffmpeg_audio.py` prefers file-backed audio
@@ -275,6 +279,9 @@ Because the command runner supplies stdin, a CmdMox shim can report its
 invocation instead of blocking on the parent's terminal. Tests use CmdMox for
 the exact argument vector and independent real-process tests for operating
 system behaviour; do not rely on CmdMox alone to prove that a real tool works.
+Real-process tests and fixture generation use 10-second command deadlines,
+below pytest's 30-second timeout, so a stalled child is cleaned up before
+pytest stops the test.
 
 Tests for command adapters use CmdMox. Use CmdMox to verify exact command
 vectors and to simulate missing binaries, malformed JSON, non-zero exits, and

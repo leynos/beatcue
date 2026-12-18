@@ -23,6 +23,10 @@ pytest_plugins = ("cmd_mox.pytest_plugin",)
 FFPROBE = shutil.which("ffprobe")
 FFMPEG = shutil.which("ffmpeg")
 REAL_TOOLS_AVAILABLE = FFPROBE is not None and FFMPEG is not None
+# Keep fixture synthesis and real-process tests well inside pytest's 30 s
+# timeout so a stalled child is terminated and reported before pytest kills
+# the test process.
+MEDIA_PROCESS_TIMEOUT_SECONDS = 10.0
 requires_real_media_tools = pytest.mark.skipif(
     FFPROBE is None or FFMPEG is None,
     reason="ffprobe and ffmpeg are required for real-process adapter tests",
@@ -146,6 +150,7 @@ def _generate(path: Path, *arguments: str) -> None:
         [executable, "-hide_banner", "-loglevel", "error", "-y", *arguments, str(path)],
         check=True,
         capture_output=True,
+        timeout=MEDIA_PROCESS_TIMEOUT_SECONDS,
     )
 
 
@@ -216,6 +221,34 @@ def clip_with_two_video_streams(tmp_path: Path) -> Path:
         "2",
     )
     return path
+
+
+@pytest.fixture
+def clip_with_rotation(tmp_path: Path) -> Path:
+    """Return a 64x48 MP4 whose video stream has 90-degree display rotation."""
+    source = tmp_path / "rotation-source.mp4"
+    _generate(
+        source,
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0xff0000:s=64x48:r=2:d=1",
+        "-c:v",
+        "mpeg4",
+        "-q:v",
+        "2",
+    )
+    rotated = tmp_path / "rotated.mp4"
+    _generate(
+        rotated,
+        "-display_rotation",
+        "90",
+        "-i",
+        str(source),
+        "-c",
+        "copy",
+    )
+    return rotated
 
 
 @pytest.fixture

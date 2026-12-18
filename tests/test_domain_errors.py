@@ -16,7 +16,12 @@ from beatcue.domain.command_errors import (
     ExecutableNotFoundError,
     UnapprovedProgramError,
 )
-from beatcue.domain.media_errors import AudioExtractionError, MediaProbeError
+from beatcue.domain.media_errors import (
+    AudioExtractionError,
+    FailureDetail,
+    MediaFailure,
+    MediaProbeError,
+)
 
 
 def test_error_families_share_the_domain_base() -> None:
@@ -91,6 +96,20 @@ def test_output_exists_error_records_path() -> None:
 
     assert error.path == pathlib.Path("cues.vtt")
     assert "cues.vtt" in str(error)
+
+
+def test_media_probe_error_records_source_reason_and_outcome() -> None:
+    """A probe error exposes its source, concise reason, and outcome."""
+    source = pathlib.Path("clip.mp4")
+    error = MediaProbeError(
+        MediaFailure.COMMAND,
+        FailureDetail("ffprobe", source=source, reason="permission denied"),
+    )
+
+    assert error.source == source
+    assert error.reason == "permission denied"
+    assert error.outcome is None
+    assert "permission denied" in str(error)
 
 
 def test_media_probe_error_alias_resolves_canonical_class() -> None:
