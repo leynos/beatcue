@@ -14,12 +14,15 @@ The repository currently contains:
 
 - the Python package skeleton in `beatcue/`;
 - a smoke-check package API, `beatcue.hello()`;
+- an internal real-I/O walking skeleton that probes, samples, and writes one
+  WebVTT cue through the domain, application, and adapter boundaries;
 - the technical design in `docs/beatcue-technical-design.md`;
 - the development roadmap in `docs/roadmap.md`;
 - this guide and the users' guide.
 
-The planned video-analysis API and CLI are not implemented yet. Do not document
-planned commands as available until the implementation lands.
+The walking skeleton is proof-only: no user command or public CLI is available
+yet. The planned video-analysis API and CLI are not implemented, so do not
+document planned commands as available until the implementation lands.
 
 The v1 implementation boundary is deterministic cue extraction for single-scene
 or single-shot videos. Semantic annotation, object tracking, OTIO enrichment,
@@ -187,19 +190,41 @@ without recording secret values.
 
 Adapter layout:
 
-- `beatcue/domain/ports.py` owns the `CommandRunner`, `MediaProbe` and
-  `AudioExtractor` protocols and the domain outcome types. Domain code must not
-  import `cuprum`.
+- `beatcue/domain/ports.py` owns the `CommandRunner`, `MediaProbe`,
+  `FrameSampler`, `CueWriter` and `AudioExtractor` protocols and the domain
+  outcome types. Domain code must not import `cuprum`.
 - `beatcue/adapters/outbound/commands_catalogue.py` declares the approved
   programs. Adding a program is a policy change and should be reviewed as one.
 - `beatcue/adapters/outbound/commands_cuprum.py` is the one place that starts a
   process. It supplies stdin explicitly, maps Cuprum exceptions onto
-  `beatcue.domain.command_errors`, and never records environment values.
-- `beatcue/adapters/outbound/media_ffprobe.py` parses `ffprobe -of json` from
-  stdout only; stderr is diagnostic text and is never parsed as data.
+  `beatcue.domain.command_errors`, enforces the catalogue, and never records
+  environment values. `commands_catalogue.py` centrally declares the approved
+  programs (`ffprobe` and `ffmpeg`), and the composition root builds the one
+  shared runner's catalogue from it; the frame sampler also exports its
+  `REQUIRED_PROGRAMS` declaration.
+  [ADR 0011](adrs/adr-0011-walking-skeleton-subprocess-boundary-and-media-tools-tier.md)
+  records the boundary and allowlist decision.
+- `beatcue/adapters/outbound/media_ffprobe.py` builds the `ffprobe -of json`
+  request and runs it through the injected runner; `media_ffprobe_parse.py`
+  contains the pure document mapping. Standard error is diagnostic text and is
+  never parsed as data.
+- `beatcue/adapters/outbound/frames_ffmpeg.py` samples one PPM frame per
+  invocation through the runner, validates the PPM header and payload, and
+  exposes the pure `parse_ppm` helper.
 - `beatcue/adapters/outbound/media_ffmpeg_audio.py` prefers file-backed audio
   delivery and offers byte delivery for callers that cannot touch disk.
-- `beatcue/config/compose.py` is the composition root that wires them.
+- `beatcue/adapters/outbound/writers_webvtt.py` renders one WebVTT document in
+  memory and publishes it atomically through a temporary file.
+- `beatcue/config/compose.py` is the composition root that wires them,
+  including `build_walking_skeleton`, which builds one shared runner allowed
+  exactly `{"ffprobe", "ffmpeg"}` and raises `DependencyUnavailableError` when
+  the optional Cuprum capability cannot be imported.
+
+`tests/test_no_subprocess_imports.py` scans `beatcue/**/*.py` to keep direct
+`subprocess`, `pty`, `os.system`, `os.popen`, `os.spawn*`, `os.exec*`, and
+`asyncio.create_subprocess_*` usage out of production code.
+`tests/test_command_ports.py` and the adapter test modules cover the port and
+catalogue contracts.
 
 Because the command runner supplies stdin, a CmdMox shim can report its
 invocation instead of blocking on the parent's terminal. Tests use CmdMox for
@@ -208,7 +233,9 @@ system behaviour; do not rely on CmdMox alone to prove that a real tool works.
 
 Tests for command adapters use CmdMox. Use CmdMox to verify exact command
 vectors and to simulate missing binaries, malformed JSON, non-zero exits, and
-no-audio media.
+no-audio media. Do not run CmdMox-backed tests with `-s`; the plugin intercepts
+commands through shims on `PATH` and interactive capture can interfere with the
+shim protocol.
 
 ## Dependency extras
 
@@ -361,6 +388,31 @@ Use Vidai Mock only for behavioural tests that exercise inference-service
 adapters. Pure centroid-association tests should use deterministic observations
 and in-memory fakes rather than model simulation.
 
+### Media-tools test tier
+
+Tests that need the real `ffprobe` and `ffmpeg` binaries carry the
+`media_tools` pytest marker. `make test-media` runs that tier with
+`BEATCUE_REQUIRE_MEDIA_TOOLS=1` and `--strict-markers`, and CI runs it in the
+separate `walking-skeleton` job pinned to `ubuntu-24.04`. The tier decision is:
+
+- unset, empty, or `0`: skip a `media_tools` test when either tool is absent;
+- `1`: fail when a tool is absent and turn any skipped `media_tools` report
+  into a failure;
+- any other value: fail with a message naming the accepted values.
+
+The behavioural feature `tests/features/walking_skeleton.feature` has two
+`@media_tools` scenarios: one generates a deterministic solid-colour MP4 with
+the real `ffmpeg` and asserts a one-cue WebVTT file, and one feeds a non-media
+file to the real probe. The other scenarios use CmdMox shims and run everywhere.
+
+The plan's local proof recipe, for a host without FFmpeg, runs the tier on a
+committed tree in a rootless container. Use `git archive HEAD` piped into
+`podman run --rm -i` with an image that provides `uv`, `git`, `ffmpeg`, and
+`make`, then run `uv sync --locked --group dev` and
+`BEATCUE_REQUIRE_MEDIA_TOOLS=1 uv run pytest -v -n0 -rs --strict-markers -m media_tools`.
+Do not mount the host `.venv` into the container; the archive input keeps the
+container isolated from the worktree.
+
 ## Quality gates
 
 Prefer Makefile targets over direct tool calls. For Markdown-only changes, run:
@@ -439,7 +491,10 @@ project syntax from creating phantom dead-code findings. The command owns the
 invocation, the configuration checks and the exception editor; this repository
 keeps only the policy: `[tool.df12_skylos]` (the production roots and the
 interpreter) and `[tool.skylos]`. The gate is strict and production-only, so
-test references cannot keep production symbols live. CI runs the same check
+test references cannot keep production symbols live. Every production module
+declares `__all__` naming its public symbols; Skylos treats those names as
+live, and unexported unused classes and functions fail the gate. Boundary
+package `__init__.py` files keep an empty `__all__`. CI runs the same check
 through the shared-actions `df12-skylos` action. Treat a finding as genuine
 dead code until a runtime caller is verified, then remove it. For an implicit
 runtime caller, first model the boundary with a typed
@@ -540,22 +595,29 @@ The active lint configuration lives in `pyproject.toml`:
 Use `tee` logs under `/tmp` for gates so long output remains reviewable. Do not
 run tests, linters, or format checks in parallel.
 
+With `FORCE_COLOR=1` in the environment, `uv cache dir` prints ANSI colour
+codes and `scripts/uv_gate.py` writes them into a bogus ignored cache path
+inside the worktree; run every gate as `env -u FORCE_COLOR make …` to avoid
+this. The vendored helper is not edited locally; report the hazard upstream.
+
 ### Tool versions in CI
 
-Every tool the CI job installs names an exact version. An unpinned linter is
-what turned `main` red on 2026-07-30 and kept it red for six weeks:
-`uv tool install ty` and `uv tool install ruff` followed upstream, and the
-first release carrying a new rule failed a gate nobody had touched.
+Every tool the CI job installs names an exact version, except the OS archive
+packages pinned by the runner image label (see the `ffmpeg`/`ffprobe` row). An
+unpinned linter is what turned `main` red on 2026-07-30 and kept it red for six
+weeks: `uv tool install ty` and `uv tool install ruff` followed upstream, and
+the first release carrying a new rule failed a gate nobody had touched.
 
-| Tool                | Where the version lives                                |
-| ------------------- | ------------------------------------------------------ |
-| `ruff`              | the `dev` dependency group, resolved in `uv.lock`      |
-| `ty`                | the `dev` dependency group, resolved in `uv.lock`      |
-| `mbake`             | `MBAKE_VERSION` in `ci.yml`                            |
-| `markdownlint-cli2` | the pinned markdownlint-cli2 action SHA in `ci.yml`    |
-| `mdtablefix`        | the `version` input of the install step in `ci.yml`    |
-| coverage tooling    | the pinned shared coverage action revision in `ci.yml` |
-| `typos`             | `TYPOS_VERSION` in the Makefile                        |
+| Tool                | Where the version lives                                                               |
+| ------------------- | ------------------------------------------------------------------------------------- |
+| `ruff`              | the `dev` dependency group, resolved in `uv.lock`                                     |
+| `ty`                | the `dev` dependency group, resolved in `uv.lock`                                     |
+| `mbake`             | `MBAKE_VERSION` in `ci.yml`                                                           |
+| `markdownlint-cli2` | the pinned markdownlint-cli2 action SHA in `ci.yml`                                   |
+| `mdtablefix`        | the `version` input of the install step in `ci.yml`                                   |
+| coverage tooling    | the pinned shared coverage action revision in `ci.yml`                                |
+| `typos`             | `TYPOS_VERSION` in the Makefile                                                       |
+| `ffmpeg`/`ffprobe`  | Ubuntu 24.04 archive, pinned by `runs-on: ubuntu-24.04` in the `walking-skeleton` job |
 
 `ruff` and `ty` are development dependencies rather than workflow installs, so
 one lockfile governs the local gate and the CI gate and dependabot moves both

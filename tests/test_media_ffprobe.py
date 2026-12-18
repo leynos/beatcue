@@ -9,21 +9,32 @@ interpret. Real-process behaviour is covered in
 
 from __future__ import annotations
 
+import copy
+import json
+import pathlib
 import typing as typ
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
-from beatcue.adapters.outbound.media_ffprobe import FfprobeMediaProbe
-from beatcue.domain.media import MediaStreamKind
+from beatcue.adapters.outbound.media_ffprobe import (
+    FfprobeMediaProbe,
+    parse_ffprobe_document,
+    parse_frame_rate,
+)
+from beatcue.domain.media import MediaMetadata, MediaStreamKind
 from beatcue.domain.media_errors import MediaFailure, MediaProbeError
 
 if typ.TYPE_CHECKING:
-    import pathlib
-
     from cmd_mox import CmdMox
 
     from beatcue.domain.ports import CommandRunner
+
+FIXTURE = (
+    pathlib.Path(__file__).parent / "fixtures" / "ffprobe" / "solid-colour-mpeg4.json"
+)
 
 pytest_plugins = ["cmd_mox.pytest_plugin"]
 
@@ -51,11 +62,15 @@ def test_probe_parses_json_from_stdout(cmd_mox: CmdMox, tmp_path: pathlib.Path) 
     cmd_mox.mock("ffprobe").with_args(
         "-v",
         "error",
-        "-print_format",
+        "-of",
         "json",
-        "-show_format",
-        "-show_streams",
-        str(source),
+        "-show_entries",
+        (
+            "format=duration:stream=index,codec_type,width,height,"
+            "avg_frame_rate,r_frame_rate,duration:"
+            "stream_disposition=attached_pic"
+        ),
+        str(source.resolve()),
     ).returns(stdout=VALID_DOCUMENT)
 
     media = _probe().probe(source)
@@ -239,3 +254,135 @@ def test_probe_rejects_an_overflowing_stream_index(
         _probe().probe(tmp_path / "clip.mp4")
 
     assert excinfo.value.failure is MediaFailure.MALFORMED_STREAM
+
+
+def _fixture_document() -> dict[str, typ.Any]:
+    """Load a fresh copy of the captured solid-colour document."""
+    return typ.cast("dict[str, typ.Any]", json.loads(FIXTURE.read_text("utf-8")))
+
+
+def test_fixture_document_maps_to_media_metadata() -> None:
+    """The captured document yields the expected metadata fields."""
+    probed = parse_ffprobe_document(
+        json.dumps(_fixture_document()), pathlib.Path("clip.mp4")
+    )
+
+    media = MediaMetadata.from_probed(probed)
+
+    assert media.duration_seconds == pytest.approx(1.0)
+    assert media.fps == pytest.approx(4.0)
+    assert (media.width, media.height) == (64, 48)
+    assert not media.has_audio
+
+
+def test_document_with_audio_marks_has_audio() -> None:
+    """An audio stream makes has_audio true."""
+    document = _fixture_document()
+    document["streams"].append({
+        "index": 1,
+        "codec_type": "audio",
+        "sample_rate": "48000",
+    })
+
+    probed = parse_ffprobe_document(json.dumps(document), pathlib.Path("clip.mp4"))
+
+    assert MediaMetadata.from_probed(probed).has_audio
+
+
+def test_avg_frame_rate_falls_back_to_r_frame_rate() -> None:
+    """A 0/0 average rate falls back to the raw stream rate."""
+    document = _fixture_document()
+    stream = document["streams"][0]
+    stream["avg_frame_rate"] = "0/0"
+    stream["r_frame_rate"] = "25/1"
+
+    probed = parse_ffprobe_document(json.dumps(document), pathlib.Path("clip.mp4"))
+
+    assert MediaMetadata.from_probed(probed).fps == pytest.approx(25.0)
+
+
+def test_format_duration_falls_back_to_video_stream_duration() -> None:
+    """A missing or N/A container duration uses the video stream duration."""
+    document = _fixture_document()
+    document["format"]["duration"] = "N/A"
+    document["streams"][0]["duration"] = "2.5"
+
+    probed = parse_ffprobe_document(json.dumps(document), pathlib.Path("clip.mp4"))
+
+    assert probed.duration_seconds == pytest.approx(2.5)
+
+
+def test_attached_cover_art_is_ignored_when_selecting_video() -> None:
+    """The first non-attached video stream supplies metadata."""
+    document = _fixture_document()
+    cover = {
+        "index": 0,
+        "codec_type": "video",
+        "codec_name": "png",
+        "width": 10,
+        "height": 10,
+        "avg_frame_rate": "1/1",
+        "disposition": {"attached_pic": 1},
+    }
+    video = copy.deepcopy(document["streams"][0])
+    video["index"] = 1
+    document["streams"] = [cover, video]
+
+    probed = parse_ffprobe_document(json.dumps(document), pathlib.Path("clip.mp4"))
+
+    assert probed.video_stream is not None
+    assert probed.video_stream.stream_index == 1
+    assert probed.streams[0].attached_pic
+    media = MediaMetadata.from_probed(probed)
+    assert (media.width, media.height) == (64, 48)
+    assert media.fps == pytest.approx(4.0)
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        {
+            "streams": [{"index": 0, "codec_type": "audio"}],
+            "format": {"duration": "1.0"},
+        },
+        {
+            "streams": [
+                {
+                    "index": 0,
+                    "codec_type": "video",
+                    "disposition": {"attached_pic": 1},
+                },
+                {"index": 1, "codec_type": "audio"},
+            ],
+            "format": {"duration": "1.0"},
+        },
+        {},
+    ],
+    ids=["audio-only", "cover-art-only", "empty-document"],
+)
+def test_documents_without_a_usable_video_stream_are_rejected(
+    document: dict[str, typ.Any],
+) -> None:
+    """No usable video stream raises MediaProbeError."""
+    with pytest.raises(MediaProbeError):
+        parse_ffprobe_document(json.dumps(document), pathlib.Path("clip.mp4"))
+
+
+@given(
+    numerator=st.integers(min_value=1, max_value=100_000),
+    denominator=st.integers(min_value=1, max_value=100_000),
+)
+def test_parse_frame_rate_matches_division(numerator: int, denominator: int) -> None:
+    """A rational rate string parses to numerator divided by denominator."""
+    rate = parse_frame_rate(f"{numerator}/{denominator}")
+
+    assert rate == pytest.approx(numerator / denominator)
+
+
+@pytest.mark.parametrize(
+    "text", ["", "N/A", "4", "0/1", "-4/1", "4/0", "abc/def", "4/abc"]
+)
+def test_parse_frame_rate_rejects_invalid_values(text: str) -> None:
+    """Malformed, zero, or negative rates raise ValueError."""
+    with pytest.raises(ValueError, match="frame rate"):
+        parse_frame_rate(text)

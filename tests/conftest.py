@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - fixed argv only, no shell
 import tomllib
@@ -10,8 +11,14 @@ from functools import lru_cache
 from pathlib import Path
 
 import pytest
+from media_tools import MediaToolsDecision, media_tools_status
+
+if typ.TYPE_CHECKING:
+    import collections.abc as cabc
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+pytest_plugins = ("cmd_mox.pytest_plugin",)
 
 FFPROBE = shutil.which("ffprobe")
 FFMPEG = shutil.which("ffmpeg")
@@ -20,6 +27,53 @@ requires_real_media_tools = pytest.mark.skipif(
     FFPROBE is None or FFMPEG is None,
     reason="ffprobe and ffmpeg are required for real-process adapter tests",
 )
+
+
+@pytest.fixture(scope="session")
+def require_media_tools() -> None:
+    """Enforce the media-tools tier decision for a real-tools test.
+
+    Raises
+    ------
+    pytest.skip.Exception
+        When the default permissive tier is selected and a tool is absent.
+    pytest.fail.Exception
+        When strict mode is requested and a tool is absent, or the switch value
+        is invalid.
+    """
+    status = media_tools_status(os.environ, shutil.which)
+    if status.decision is MediaToolsDecision.RUN:
+        return
+    if status.decision is MediaToolsDecision.SKIP:
+        pytest.skip(status.reason)
+    pytest.fail(status.reason)
+
+
+def _is_strict_media_tools_item(item: pytest.Item) -> bool:
+    """Return whether a skipped report must be converted to a failure."""
+    if os.environ.get("BEATCUE_REQUIRE_MEDIA_TOOLS") != "1":
+        return False
+    return item.get_closest_marker("media_tools") is not None
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item,
+) -> cabc.Generator[None, typ.Any]:
+    """Turn a skipped media-tools test into a failure in strict mode.
+
+    The fixture alone cannot catch a skip raised by a test body or another
+    skip decorator, so strict mode also inspects the reported outcome.
+    """
+    outcome = yield
+    report = outcome.get_result()
+    if report.skipped and _is_strict_media_tools_item(item):
+        report.outcome = "failed"
+        report.longrepr = (
+            "media_tools test was skipped in strict mode "
+            f"(BEATCUE_REQUIRE_MEDIA_TOOLS=1): {report.longrepr}"
+        )
+
 
 PRODUCTION_BOUNDARY_GROUPS: tuple[tuple[str, str], ...] = (
     ("beatcue.domain", "domain"),

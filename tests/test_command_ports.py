@@ -154,8 +154,10 @@ def test_probe_uses_the_injected_runner() -> None:
 
     (request,) = runner.requests
     assert request.program == "ffprobe"
-    assert "-print_format" in request.argv
+    assert "-of" in request.argv
     assert "json" in request.argv
+    assert "-show_entries" in request.argv
+    assert str(pathlib.Path("clip.mp4").resolve()) == request.argv[-1]
 
 
 def test_spawn_error_names_the_program_and_reason() -> None:

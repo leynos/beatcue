@@ -21,6 +21,7 @@ from conftest import requires_real_media_tools
 
 from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
 from beatcue.domain.command_errors import (
+    CommandRunnerContextError,
     CommandSpawnError,
     CommandTimeoutError,
     ExecutableNotFoundError,
@@ -159,14 +160,17 @@ def test_timeout_terminates_the_child_and_reports_partial_output() -> None:
             "null",
             "-",
         ),
-        2.0,
+        # Five seconds leaves headroom for process start-up when the parallel
+        # suite loads the host; the child still runs far longer than the
+        # deadline.
+        5.0,
     )
 
     with pytest.raises(CommandTimeoutError) as excinfo:
         runner.run(request)
 
     assert excinfo.value.program == "ffmpeg"
-    assert excinfo.value.timeout_seconds == pytest.approx(2.0)
+    assert excinfo.value.timeout_seconds == pytest.approx(5.0)
     assert "frame=" in (excinfo.value.stdout or "")
 
 
@@ -285,3 +289,24 @@ def test_run_reports_a_missing_working_directory_as_a_spawn_error() -> None:
         )
 
     assert excinfo.value.program == "ffprobe"
+
+
+def test_run_translates_a_running_event_loop_refusal() -> None:
+    """A synchronous run inside a running loop becomes a domain error."""
+    import cuprum
+    from cuprum import CommandResult
+
+    class _LoopBoundRunner(CuprumCommandRunner):
+        """A runner whose Cuprum call reports a running event loop."""
+
+        def _run_text(self, request: CommandRequest) -> CommandResult:
+            """Raise Cuprum's running-loop error."""
+            raise cuprum.RunningEventLoopError(
+                entry_point="run_sync()", async_alternative="run()"
+            )
+
+    with pytest.raises(CommandRunnerContextError) as excinfo:
+        _LoopBoundRunner().run(CommandRequest("ffprobe", (), TIMEOUT))
+
+    assert excinfo.value.program == "ffprobe"
+    assert isinstance(excinfo.value.__cause__, cuprum.RunningEventLoopError)

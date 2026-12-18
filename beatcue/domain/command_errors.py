@@ -9,8 +9,22 @@ behind the port boundary.
 
 from __future__ import annotations
 
+from beatcue.domain.errors import BeatCueError, DependencyUnavailableError
 
-class CommandError(Exception):
+__all__ = [
+    "CommandError",
+    "CommandNotAllowedError",
+    "CommandRunnerContextError",
+    "CommandSpawnError",
+    "CommandTimeoutError",
+    "CommandUnavailableError",
+    "ExecutableNotFoundError",
+    "InvalidCommandRequestError",
+    "UnapprovedProgramError",
+]
+
+
+class CommandError(BeatCueError):
     """Base class for every command-boundary failure BeatCue distinguishes."""
 
 
@@ -60,7 +74,7 @@ class UnapprovedProgramError(CommandError):
         self.program = program
 
 
-class ExecutableNotFoundError(CommandError):
+class CommandUnavailableError(DependencyUnavailableError, CommandError):
     """The approved program is not installed or not on the child's `PATH`.
 
     BeatCue maps this to a structured dependency error *before* any side
@@ -77,6 +91,30 @@ class ExecutableNotFoundError(CommandError):
             The catalogued program name that was not found.
         """
         super().__init__(f"approved program {program!r} is not installed")
+        self.program = program
+
+
+# Backward-compatible aliases for the names used before the error hierarchy
+# was aligned with the walking-skeleton plan.
+ExecutableNotFoundError = CommandUnavailableError
+CommandNotAllowedError = UnapprovedProgramError
+
+
+class CommandRunnerContextError(CommandError):
+    """The synchronous runner was called from inside a running event loop."""
+
+    def __init__(self, program: str) -> None:
+        """Record which program could not be run in the caller's context.
+
+        Parameters
+        ----------
+        program:
+            The program the caller tried to start.
+        """
+        super().__init__(
+            f"cannot run {program!r} synchronously inside a running event loop; "
+            "call it from synchronous code or a worker thread"
+        )
         self.program = program
 
 

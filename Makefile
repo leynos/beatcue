@@ -43,7 +43,7 @@ TYPOS_CONFIG_BUILDER = uv tool run --python 3.14 --from \
 
 .PHONY: prepare help all clean build build-release lint fmt check-fmt \
         check-architecture interrogate markdownlint nixie skylos skylos-allow spelling test \
-        test-workflow-contracts typecheck $(TOOLS) $(VENV_TOOLS)
+        test-media test-workflow-contracts typecheck $(TOOLS) $(VENV_TOOLS)
 
 prepare: .deps ## Install the locked development environment, offline first
 
@@ -181,6 +181,10 @@ nixie: ## Validate Mermaid diagrams
 test: .deps $(VENV_TOOLS) test-workflow-contracts ## Run tests
 	$(call ensure_uv)
 	$(UV_GATE) run -- pytest -v -n auto
+
+test-media: .deps ## Prove the real-I/O walking skeleton with real ffprobe and ffmpeg
+	BEATCUE_REQUIRE_MEDIA_TOOLS=1 $(UV_GATE) run -- pytest -v -n0 -rs \
+	  --strict-markers -m media_tools
 
 test-workflow-contracts: ## Run the shared CV-005 CodeScene contracts
 	$(call ensure_uv)

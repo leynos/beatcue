@@ -110,3 +110,32 @@ jobs:
           pytest-workers: ''
           with-ratchet: 'true'
           publish-artefact: 'false'
+
+  walking-skeleton:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v4
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ffmpeg
+
+      - name: Report FFmpeg versions
+        run: |
+          ffmpeg -version | head -n1
+          ffprobe -version | head -n1
+
+      - name: Prove the real-I/O walking skeleton
+        run: make test-media

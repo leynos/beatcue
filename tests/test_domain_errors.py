@@ -1,0 +1,98 @@
+"""Tests for the domain error hierarchy and error families."""
+
+from __future__ import annotations
+
+import pathlib
+
+import pytest
+
+from beatcue.domain import errors
+from beatcue.domain.command_errors import (
+    CommandError,
+    CommandNotAllowedError,
+    CommandRunnerContextError,
+    CommandTimeoutError,
+    CommandUnavailableError,
+    ExecutableNotFoundError,
+    UnapprovedProgramError,
+)
+from beatcue.domain.media_errors import AudioExtractionError, MediaProbeError
+
+
+def test_error_families_share_the_domain_base() -> None:
+    """Every structured family derives from BeatCueError."""
+    assert issubclass(errors.InvalidDomainValueError, errors.BeatCueError)
+    assert issubclass(errors.InvalidDomainValueError, ValueError)
+    assert issubclass(errors.DependencyUnavailableError, errors.BeatCueError)
+    assert issubclass(errors.InputMediaError, errors.BeatCueError)
+    assert issubclass(errors.OutputError, errors.BeatCueError)
+    assert issubclass(errors.OutputExistsError, errors.OutputError)
+    assert issubclass(CommandError, errors.BeatCueError)
+    assert issubclass(MediaProbeError, errors.InputMediaError)
+    assert issubclass(AudioExtractionError, errors.InputMediaError)
+
+
+def test_command_error_aliases_preserve_existing_types() -> None:
+    """The plan's command error names resolve to the established classes."""
+    assert ExecutableNotFoundError is CommandUnavailableError
+    assert CommandNotAllowedError is UnapprovedProgramError
+    assert issubclass(CommandUnavailableError, errors.DependencyUnavailableError)
+    assert issubclass(UnapprovedProgramError, CommandError)
+
+
+def test_missing_program_error_records_its_program() -> None:
+    """A missing-program error exposes the program name and family."""
+    error = CommandUnavailableError("ffprobe")
+
+    assert error.program == "ffprobe"
+    assert "ffprobe" in str(error)
+    assert isinstance(error, errors.DependencyUnavailableError)
+
+
+def test_timeout_error_carries_partial_streams() -> None:
+    """A timeout preserves its deadline and partial output."""
+    error = CommandTimeoutError("ffmpeg", 2.0, stdout="frame=1", stderr="warn")
+
+    assert error.program == "ffmpeg"
+    assert error.timeout_seconds == pytest.approx(2.0)
+    assert error.stdout == "frame=1"
+    assert error.stderr == "warn"
+
+
+def test_context_error_names_the_program() -> None:
+    """The running-loop error names the refused program."""
+    error = CommandRunnerContextError("ffprobe")
+
+    assert error.program == "ffprobe"
+    assert "event loop" in str(error)
+
+
+def test_frame_sampling_error_records_source_reason_and_outcome() -> None:
+    """Frame sampling errors carry their context."""
+    error = errors.FrameSamplingError(pathlib.Path("clip.mp4"), "bad frame")
+
+    assert error.source == pathlib.Path("clip.mp4")
+    assert error.reason == "bad frame"
+    assert error.outcome is None
+    assert "bad frame" in str(error)
+
+
+def test_empty_frame_stream_error_records_source() -> None:
+    """An empty stream error names its source when provided."""
+    error = errors.EmptyFrameStreamError(pathlib.Path("empty.mp4"))
+
+    assert error.source == pathlib.Path("empty.mp4")
+    assert "empty.mp4" in str(error)
+
+
+def test_output_exists_error_records_path() -> None:
+    """An existence error exposes the refused output path."""
+    error = errors.OutputExistsError(pathlib.Path("cues.vtt"))
+
+    assert error.path == pathlib.Path("cues.vtt")
+    assert "cues.vtt" in str(error)
+
+
+def test_media_probe_error_alias_resolves_canonical_class() -> None:
+    """The errors module exposes the canonical MediaProbeError class."""
+    assert errors.MediaProbeError is MediaProbeError  # type: ignore[attr-defined]

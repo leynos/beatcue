@@ -54,6 +54,7 @@ GATES: tuple[tuple[str, tuple[str, ...], bool, bool], ...] = (
         True,
     ),
     ("test", ("cv005-contracts", "pytest", "which"), True, True),
+    ("test-media", ("pytest",), True, True),
     ("check-fmt", ("ruff",), True, True),
 )
 # The targets whose own recipe runs the helper's prepare.
