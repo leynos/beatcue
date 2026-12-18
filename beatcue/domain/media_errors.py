@@ -32,6 +32,8 @@ __all__ = [
     "MediaProbeError",
 ]
 
+_MAX_STDERR_TAIL_CHARS = 2_000
+
 
 @dc.dataclass(frozen=True, slots=True)
 class FailureDetail:
@@ -65,7 +67,7 @@ class MediaFailure(enum.StrEnum):
 
 _MESSAGES = {
     MediaFailure.EXIT_NON_ZERO: (
-        "{program} exited with status {exit_code} for {source}"
+        "{program} exited with status {exit_code} for {source}{diagnostic}"
     ),
     MediaFailure.COMMAND: "{program} could not run: {reason}",
     MediaFailure.MALFORMED_JSON: "{program} produced malformed JSON for {source}",
@@ -91,6 +93,13 @@ _MESSAGES = {
 }
 
 
+def _bounded_stderr_tail(outcome: CommandOutcome | None) -> str:
+    """Return at most the last 2,000 characters of captured standard error."""
+    if outcome is None:
+        return ""
+    return (outcome.stderr or "")[-_MAX_STDERR_TAIL_CHARS:]
+
+
 class MediaAdapterError(InputMediaError):
     """A media adapter could not complete its work.
 
@@ -104,6 +113,9 @@ class MediaAdapterError(InputMediaError):
         The recorded command outcome, when the command ran and exited.
     source:
         The media path the adapter was working on, when it had one.
+    reason:
+        The concise failure reason, or the bounded standard-error diagnostic
+        for a non-zero exit.
     """
 
     def __init__(self, failure: MediaFailure, detail: FailureDetail) -> None:
@@ -117,19 +129,28 @@ class MediaAdapterError(InputMediaError):
             The tool, media path, command outcome, short reason, and the
             exception to chain as ``__cause__``.
         """
+        tail = (
+            _bounded_stderr_tail(detail.outcome)
+            if failure is MediaFailure.EXIT_NON_ZERO
+            else ""
+        )
+        reason = detail.reason or tail or failure.value
+        diagnostic = f": {tail}" if tail else ""
         message = _MESSAGES[failure].format(
             program=detail.program,
             source=detail.source,
-            reason=detail.reason,
+            reason=reason,
             exit_code=(
                 detail.outcome.exit_code if detail.outcome is not None else None
             ),
+            diagnostic=diagnostic,
         )
         super().__init__(message)
         self.failure = failure
         self.program = detail.program
         self.source = detail.source
         self.outcome = detail.outcome
+        self.reason = reason
         self.__cause__ = detail.cause
 
 
