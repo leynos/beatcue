@@ -56,11 +56,25 @@ from beatcue.domain.ports import BytesCommandOutcome, CommandOutcome, CommandReq
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
+    import pathlib
 
 # Cuprum waits this long after a termination request before it kills the child.
 # Half a second is Cuprum's own default and is short enough that a cancelled
 # extraction is reclaimed promptly.
 DEFAULT_CANCEL_GRACE_SECONDS = 0.5
+
+
+class _OutcomeCommon(typ.TypedDict):
+    """Recorded fields shared by text and byte-exact command outcomes."""
+
+    program: str
+    argv: tuple[str, ...]
+    cwd: pathlib.Path | None
+    environment_keys: tuple[str, ...]
+    timeout_seconds: float
+    exit_code: int
+    duration_seconds: float
+    resolved_path: str | None
 
 
 class CuprumCommandRunner:
@@ -131,16 +145,9 @@ class CuprumCommandRunner:
         else:
             stdout, stderr = result.stdout or "", result.stderr or ""
         return CommandOutcome(
-            program=request.program,
-            argv=tuple(result.argv),
-            cwd=request.cwd,
-            environment_keys=tuple(sorted(request.environment or {})),
-            timeout_seconds=request.timeout_seconds,
-            exit_code=result.exit_code,
+            **_outcome_common(request, result),
             stdout=stdout,
             stderr=stderr,
-            duration_seconds=float(result.duration),
-            resolved_path=result.resolved_path,
         )
 
     def run_bytes(self, request: CommandRequest) -> BytesCommandOutcome:
@@ -172,16 +179,9 @@ class CuprumCommandRunner:
         """
         result = _translate_failures(request, lambda: self._run_bytes(request))
         return BytesCommandOutcome(
-            program=request.program,
-            argv=tuple(result.argv),
-            cwd=request.cwd,
-            environment_keys=tuple(sorted(request.environment or {})),
-            timeout_seconds=request.timeout_seconds,
-            exit_code=result.exit_code,
+            **_outcome_common(request, result),
             stdout=result.stdout or b"",
             stderr=result.stderr or b"",
-            duration_seconds=float(result.duration),
-            resolved_path=result.resolved_path,
         )
 
     def _run_text(self, request: CommandRequest) -> CapturedResult | CommandResult:
@@ -225,6 +225,22 @@ class CuprumCommandRunner:
         return builder(*request.argv)
 
 
+def _outcome_common(
+    request: CommandRequest, result: CommandResult | BytesCommandResult
+) -> _OutcomeCommon:
+    """Return the outcome fields shared by Cuprum text and byte results."""
+    return {
+        "program": request.program,
+        "argv": tuple(result.argv),
+        "cwd": request.cwd,
+        "environment_keys": tuple(sorted(request.environment or {})),
+        "timeout_seconds": request.timeout_seconds,
+        "exit_code": result.exit_code,
+        "duration_seconds": float(result.duration),
+        "resolved_path": result.resolved_path,
+    }
+
+
 def _require_explicit_timeout(request: CommandRequest) -> None:
     """Reject a request whose deadline is not a finite positive number.
 
@@ -244,30 +260,55 @@ def _require_explicit_timeout(request: CommandRequest) -> None:
         raise InvalidCommandRequestError(request.program, timeout)
 
 
+def _run_command[ResultT](
+    request: CommandRequest, command: cabc.Callable[[], ResultT]
+) -> ResultT:
+    """Run ``command``, rejecting calls made inside a running event loop."""
+    try:
+        return command()
+    except RunningEventLoopError as exc:
+        raise CommandRunnerContextError(request.program) from exc
+
+
+def _timeout_error(request: CommandRequest, exc: TimeoutExpired) -> CommandTimeoutError:
+    """Build the domain timeout error for a Cuprum timeout."""
+    return CommandTimeoutError(
+        request.program,
+        request.timeout_seconds,
+        stdout=_as_text(exc.output),
+        stderr=_as_text(exc.stderr),
+    )
+
+
+def _missing_executable_error(
+    request: CommandRequest, exc: FileNotFoundError
+) -> CommandSpawnError | ExecutableNotFoundError:
+    """Classify a missing executable separately from a missing working directory."""
+    # Python reports a failed `cwd` change with that directory as the
+    # exception filename, so a missing working directory must not be
+    # reported as a missing executable.
+    if request.cwd is not None and exc.filename == str(request.cwd):
+        return CommandSpawnError(request.program, exc.strerror or str(exc))
+    return ExecutableNotFoundError(request.program)
+
+
+def _spawn_error(request: CommandRequest, exc: OSError) -> CommandSpawnError:
+    """Build the domain spawn error for an unexpected OS failure."""
+    return CommandSpawnError(request.program, exc.strerror or str(exc))
+
+
 def _translate_failures[ResultT](
     request: CommandRequest, command: cabc.Callable[[], ResultT]
 ) -> ResultT:
     """Run ``command``, translating Cuprum failures into domain errors."""
     try:
-        return command()
-    except RunningEventLoopError as exc:
-        raise CommandRunnerContextError(request.program) from exc
+        return _run_command(request, command)
     except TimeoutExpired as exc:
-        raise CommandTimeoutError(
-            request.program,
-            request.timeout_seconds,
-            stdout=_as_text(exc.output),
-            stderr=_as_text(exc.stderr),
-        ) from exc
+        raise _timeout_error(request, exc) from exc
     except FileNotFoundError as exc:
-        # Python reports a failed `cwd` change with that directory as the
-        # exception filename, so a missing working directory must not be
-        # reported as a missing executable.
-        if request.cwd is not None and exc.filename == str(request.cwd):
-            raise CommandSpawnError(request.program, exc.strerror or str(exc)) from exc
-        raise ExecutableNotFoundError(request.program) from exc
+        raise _missing_executable_error(request, exc) from exc
     except OSError as exc:
-        raise CommandSpawnError(request.program, exc.strerror or str(exc)) from exc
+        raise _spawn_error(request, exc) from exc
 
 
 def _as_text(value: str | bytes | None) -> str | None:

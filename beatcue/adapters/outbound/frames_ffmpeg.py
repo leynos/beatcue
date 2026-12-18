@@ -11,6 +11,7 @@ from __future__ import annotations
 import dataclasses as dc
 import math
 import pathlib
+import re
 import tempfile
 import typing as typ
 
@@ -29,6 +30,8 @@ DEFAULT_MAX_SAMPLES = 2_400
 
 _WHITESPACE = b" \t\r\n\v\f"
 _MAX_PPM_VALUE = 255
+_IGNORABLE_HEADER = re.compile(rb"(?:[ \t\r\n\v\f]+|#[^\n]*(?:\n|$))*")
+_HEADER_TOKEN = re.compile(rb"[^ \t\r\n\v\f#]+")
 
 
 __all__ = [
@@ -243,25 +246,12 @@ def _read_token(
     data: bytes, position: int, source: pathlib.Path | None
 ) -> tuple[bytes, int]:
     """Read the next non-comment header token and return its end position."""
-    length = len(data)
-    while position < length:
-        byte = data[position]
-        if byte in _WHITESPACE:
-            position += 1
-            continue
-        if byte == ord("#"):
-            newline = data.find(b"\n", position)
-            position = length if newline == -1 else newline + 1
-            continue
-        break
-    start = position
-    while position < length and data[position] not in _WHITESPACE:
-        if data[position] == ord("#"):
-            break
-        position += 1
-    if start == position:
+    match = _IGNORABLE_HEADER.match(data, position)
+    start = match.end() if match is not None else position
+    token = _HEADER_TOKEN.match(data, start)
+    if token is None:
         _fail(source, "PPM header ended before a required token")
-    return data[start:position], position
+    return token.group(0), token.end()
 
 
 def _parse_positive_int(token: bytes, label: str, source: pathlib.Path | None) -> int:
