@@ -117,6 +117,23 @@ boundary:
 - semantic annotations cannot create timing cues without deterministic timing
   evidence.
 
+The walking-skeleton implementation in
+[ADR 0011](adrs/adr-0011-walking-skeleton-subprocess-boundary-and-media-tools-tier.md)
+introduces frozen, keyword-only domain records:
+
+- `TimeRange`, `Cue`, `AnalysisResult`, `MediaMetadata`, `PixelBuffer`, and
+  `FrameSample` are immutable and constructed with keywords. `PixelBuffer.data`
+  is packed row-major 8-bit RGB, and `FrameSample.timestamp_seconds` is the
+  presentation timestamp of the sampled frame.
+- `Cue.features` and `Cue.provenance` are key-sorted, unique tuples of
+  `(name, value)` pairs rather than mappings, so a cue remains hashable and
+  pickleable. `CueKind.KEYFRAME` is provisional; roadmap 2.2.1 must adopt or
+  remove it before the BeatCue JSON schema freezes.
+- `RunWalkingSkeleton` and `channel_means` in
+  `beatcue/application/walking_skeleton.py` are proof-only walking-skeleton
+  helpers. Roadmap 3.3.2 replaces them with `AnalyseVideo`; see ADR 0011 for
+  the lifecycle.
+
 Application services own workflows such as `AnalyseVideo`, profile management,
 job recovery, and `agent-context` generation. They coordinate ports but should
 not know whether a frame came from OpenCV, a caption came from Transformers, or
@@ -141,6 +158,26 @@ Required driven ports from the design include:
 - `JobLedger`;
 - `ProfileStore`;
 - `CommandRunner`.
+
+The implemented walking-skeleton ports in `beatcue/domain/ports.py` are
+structural `typing.Protocol` types. Their value contracts are:
+
+- `CommandRunner.run` and `run_bytes` take a
+  `CommandRequest(program, argv, timeout_seconds, cwd=None, environment=None, stdin_text=None)`
+  and return a `CommandOutcome` (decoded text) or a `BytesCommandOutcome`
+  (child bytes). Both outcomes record the program, argv, cwd, sorted
+  environment overlay keys (never values), timeout, exit status, captured
+  streams, duration, and resolved executable path. Every request must carry a
+  finite positive timeout, and a program outside the approved catalogue is
+  refused before a process starts.
+- `MediaProbe.probe` returns `ProbedMedia` (or `MediaMetadata` when an adapter
+  already supplies normalized metadata).
+- `FrameSampler.sample` returns lazily produced `FrameSample` values carrying
+  the requested presentation timestamp and `PixelBuffer`.
+- `CueWriter.write` consumes `AnalysisResult` and returns
+  `WriteResult(path, cue_count)`.
+  [ADR 0011](adrs/adr-0011-walking-skeleton-subprocess-boundary-and-media-tools-tier.md)
+  records these walking-skeleton boundaries.
 
 Adapters implement these protocols and convert infrastructure types into domain
 types before returning. Do not leak NumPy arrays, OpenCV frames, Pydantic
@@ -206,15 +243,23 @@ Adapter layout:
   records the boundary and allowlist decision.
 - `beatcue/adapters/outbound/media_ffprobe.py` builds the `ffprobe -of json`
   request and runs it through the injected runner; `media_ffprobe_parse.py`
-  contains the pure document mapping. Standard error is diagnostic text and is
-  never parsed as data.
+  contains the pure document mapping. The request preserves `format_name`,
+  `codec_name`, and audio `sample_rate` for callers of `ProbedMedia`, and the
+  parser rejects a selected video stream without usable frame rate or
+  dimensions at the probe boundary with source and command outcome attached.
+  Standard error is diagnostic text and is never parsed as data.
 - `beatcue/adapters/outbound/frames_ffmpeg.py` samples one PPM frame per
   invocation through the runner, validates the PPM header and payload, and
-  exposes the pure `parse_ppm` helper.
+  exposes the pure `parse_ppm` helper. It maps `0:V:0` so it samples the same
+  first non-attached video stream that `ProbedMedia.video_stream` selects, and
+  probes one frame past `max_samples` so an exact-cap stream ends cleanly while
+  a further frame raises `FrameSamplingError`.
 - `beatcue/adapters/outbound/media_ffmpeg_audio.py` prefers file-backed audio
   delivery and offers byte delivery for callers that cannot touch disk.
 - `beatcue/adapters/outbound/writers_webvtt.py` renders one WebVTT document in
-  memory and publishes it atomically through a temporary file.
+  memory, including the blank line after the `WEBVTT` signature required by the
+  WebVTT file-body grammar, and publishes it atomically through a temporary
+  file.
 - `beatcue/config/compose.py` is the composition root that wires them,
   including `build_walking_skeleton`, which builds one shared runner allowed
   exactly `{"ffprobe", "ffmpeg"}` and raises `DependencyUnavailableError` when
@@ -403,7 +448,11 @@ separate `walking-skeleton` job pinned to `ubuntu-24.04`. The tier decision is:
 The behavioural feature `tests/features/walking_skeleton.feature` has two
 `@media_tools` scenarios: one generates a deterministic solid-colour MP4 with
 the real `ffmpeg` and asserts a one-cue WebVTT file, and one feeds a non-media
-file to the real probe. The other scenarios use CmdMox shims and run everywhere.
+file to the real probe. `tests/test_media_real_process.py` also carries two
+`media_tools` real-binary checks for stream selection and end-of-stream
+exhaustion; the remaining unmarked real-process tests run under `make test`
+when the tools are installed. The other scenarios use CmdMox shims and run
+everywhere.
 
 The plan's local proof recipe, for a host without FFmpeg, runs the tier on a
 committed tree in a rootless container. Use `git archive HEAD` piped into

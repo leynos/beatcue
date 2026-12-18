@@ -193,6 +193,32 @@ def clip_without_audio(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
+def clip_with_two_video_streams(tmp_path: Path) -> Path:
+    """Return an MP4 whose first video stream is smaller than its second."""
+    path = tmp_path / "two-video-streams.mp4"
+    _generate(
+        path,
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0xff0000:s=16x16:r=2:d=1",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=0x0000ff:s=64x48:r=4:d=1",
+        "-map",
+        "0:v",
+        "-map",
+        "1:v",
+        "-c:v",
+        "mpeg4",
+        "-q:v",
+        "2",
+    )
+    return path
+
+
+@pytest.fixture
 def corrupt_media(tmp_path: Path) -> Path:
     """Return a file whose bytes are not a media container."""
     path = tmp_path / "not-media.mp4"

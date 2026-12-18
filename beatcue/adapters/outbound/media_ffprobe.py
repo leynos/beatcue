@@ -111,9 +111,9 @@ def _request(source: pathlib.Path, timeout_seconds: float) -> CommandRequest:
             "json",
             "-show_entries",
             (
-                "format=duration:stream=index,codec_type,width,height,"
-                "avg_frame_rate,r_frame_rate,duration:"
-                "stream_disposition=attached_pic"
+                "format=duration,format_name:stream=index,codec_type,"
+                "codec_name,width,height,sample_rate,avg_frame_rate,"
+                "r_frame_rate,duration:stream_disposition=attached_pic"
             ),
             str(source.resolve()),
         ),

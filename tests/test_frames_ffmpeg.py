@@ -157,30 +157,46 @@ def test_sample_invokes_once_per_frame_and_removes_temp_directory(
     args = invocations[0].args
     assert list(args[:2]) == ["-nostdin", "-hide_banner"]
     assert args[args.index("-i") + 1] == str(source.resolve())
+    assert args[args.index("-map") + 1] == "0:V:0"
     assert args[args.index("-ss") + 1] == "0.000000"
     assert invocations[1].args[invocations[1].args.index("-ss") + 1] == "0.500000"
     assert args[-1].endswith("frame.ppm")
 
 
-def test_sample_stops_before_invoking_past_the_cap(
-    cmd_mox: CmdMox, tmp_path: pathlib.Path
+@pytest.mark.parametrize(
+    ("writes_probe_frame", "expected_error"),
+    [(False, StopIteration), (True, FrameSamplingError)],
+    ids=["exact-cap-end-of-stream", "frame-after-cap"],
+)
+def test_sample_cap_probes_one_frame_beyond_max_samples(
+    cmd_mox: CmdMox,
+    tmp_path: pathlib.Path,
+    *,
+    writes_probe_frame: bool,
+    expected_error: type[Exception],
 ) -> None:
-    """The sample cap fails after the last permitted frame."""
+    """An exact-cap stream ends cleanly; a cap-plus-one frame raises."""
     source = tmp_path / "clip.mp4"
     source.write_bytes(b"placeholder")
+    invocations: list[Invocation] = []
 
     def handler(invocation: Invocation) -> tuple[str, str, int]:
-        """Write a frame on every call."""
-        pathlib.Path(invocation.args[-1]).write_bytes(_frame_bytes((1, 2, 3)))
+        """Write the first frame and optionally a frame past the cap."""
+        invocations.append(invocation)
+        if len(invocations) == 1 or writes_probe_frame:
+            pathlib.Path(invocation.args[-1]).write_bytes(_frame_bytes((1, 2, 3)))
         return ("", "", 0)
 
-    cmd_mox.mock("ffmpeg").runs(handler).times(1)
+    cmd_mox.mock("ffmpeg").runs(handler).times(2)
     sampler = FfmpegFrameSampler(CuprumCommandRunner(), max_samples=1)
     frames = sampler.sample(source, sample_fps=1.0)
 
     assert next(frames).timestamp_seconds == pytest.approx(0.0)
-    with pytest.raises(FrameSamplingError, match="cap of 1 frames"):
+    with pytest.raises(expected_error) as excinfo:
         next(frames)
+    if writes_probe_frame:
+        assert "cap of 1 frames" in str(excinfo.value)
+    assert len(invocations) == 2
 
 
 def test_sample_wraps_a_non_zero_exit_and_keeps_the_outcome(

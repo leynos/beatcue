@@ -103,12 +103,43 @@ def _parse_document(
         streams=streams,
         format_name=str(format_section.get("format_name", "")),
     )
-    if probed.video_stream is None:
-        raise MediaProbeError(
-            MediaFailure.NO_VIDEO_STREAM,
-            FailureDetail(PROGRAM, source=source, outcome=outcome),
-        )
+    _require_usable_video(probed, source, outcome)
     return probed
+
+
+def _require_usable_video(
+    probed: ProbedMedia,
+    source: pathlib.Path,
+    outcome: CommandOutcome | None,
+) -> None:
+    """Require a video stream with usable timing and dimensions."""
+    video = probed.video_stream
+    if video is None:
+        _reject_video(MediaFailure.NO_VIDEO_STREAM, source, outcome)
+    if video.fps is None:
+        _reject_video(MediaFailure.MISSING_FRAME_RATE, source, outcome)
+    if not math.isfinite(video.fps) or video.fps <= 0:
+        _reject_video(MediaFailure.MISSING_FRAME_RATE, source, outcome)
+    if not _has_dimensions(video.width, video.height):
+        _reject_video(MediaFailure.MISSING_DIMENSIONS, source, outcome)
+
+
+def _has_dimensions(width: int | None, height: int | None) -> bool:
+    """Return whether both dimensions are present and strictly positive."""
+    if width is None or height is None:
+        return False
+    return width > 0 and height > 0
+
+
+def _reject_video(
+    failure: MediaFailure,
+    source: pathlib.Path,
+    outcome: CommandOutcome | None,
+) -> typ.NoReturn:
+    """Raise a probe error for an unusable video stream."""
+    raise MediaProbeError(
+        failure, FailureDetail(PROGRAM, source=source, outcome=outcome)
+    )
 
 
 def _section(

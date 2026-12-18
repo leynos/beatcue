@@ -58,12 +58,22 @@ _Table 1: Walking-skeleton boundary and test-tier options._
 - **Frame sampling (D2).** `FfmpegFrameSampler` runs one `ffmpeg` invocation per
   sample time, requests one binary PPM (`P6`) file in a private temporary
   directory, parses the pixels, removes the directory before yielding, and
-  stops when FFmpeg exits 0 without creating a file. It stops with
-  `FrameSamplingError` after `max_samples` (default 2,400, the design's 10.1
-  frame budget). This is a skeleton-only sampler: at the design bounds it can
-  spawn about 2,400 processes and move roughly 15 GB of temporary files for
-  1080p input. Roadmap 3.1.2 chooses the production sampler; OpenCV
-  `VideoCapture` is its main candidate.
+  stops when FFmpeg exits 0 without creating a file. It maps `0:V:0`, the first
+  non-attached video stream, so it samples the same stream
+  `ProbedMedia.video_stream` describes rather than FFmpeg's default
+  highest-resolution choice. It probes one frame past `max_samples` (default
+  2,400, the design's 10.1 frame budget): an exact-cap stream ends cleanly,
+  while a further frame raises `FrameSamplingError`. This is a skeleton-only
+  sampler: at the design bounds it can spawn about 2,400 processes and move
+  roughly 15 GB of temporary files for 1080p input. Roadmap 3.1.2 chooses the
+  production sampler; OpenCV `VideoCapture` is its main candidate.
+- **Probe contract and WebVTT syntax.** `FfprobeMediaProbe` requests
+  `format_name`, `codec_name`, and audio `sample_rate` in addition to timing
+  and dimensions, preserving the existing `ProbedMedia` contract, and rejects a
+  selected video stream without usable frame rate or dimensions at the probe
+  boundary with source and command outcome attached. The WebVTT header emits
+  the required blank line after `WEBVTT` (`WEBVTT\n\nNOTE ...`) and the tests
+  validate the file-body grammar independently of snapshots.
 - **Proof through a test tier (D4).** The `media_tools` pytest marker identifies
   tests that need the real binaries. `BEATCUE_REQUIRE_MEDIA_TOOLS` accepts
   unset, empty, or `0` (skip when a tool is absent), `1` (fail when a tool is
