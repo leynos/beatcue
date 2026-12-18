@@ -60,6 +60,7 @@ class MediaFailure(enum.StrEnum):
     NON_POSITIVE_DURATION = "non_positive_duration"
     NO_VIDEO_STREAM = "no_video_stream"
     MISSING_FRAME_RATE = "missing_frame_rate"
+    MISSING_DIMENSIONS = "missing_dimensions"
 
 
 _MESSAGES = {
@@ -83,6 +84,9 @@ _MESSAGES = {
     ),
     MediaFailure.MISSING_FRAME_RATE: (
         "{program} reported no usable frame rate for {source}"
+    ),
+    MediaFailure.MISSING_DIMENSIONS: (
+        "{program} reported no usable dimensions for {source}"
     ),
 }
 

@@ -105,13 +105,16 @@ class FfmpegFrameSampler:
         resolved = source.resolve()
         index = 0
         while True:
-            if index >= self._max_samples:
-                msg = f"sample cap of {self._max_samples} frames exceeded"
-                raise FrameSamplingError(source, msg)
             timestamp = index / sample_fps
             pixels = self._sample_once(source, resolved, timestamp)
             if pixels is None:
                 return
+            if index >= self._max_samples:
+                # Probe one frame past the cap so a stream of exactly
+                # max_samples frames ends cleanly via the end-of-stream rule,
+                # while a stream with another frame reports the cap error.
+                msg = f"sample cap of {self._max_samples} frames exceeded"
+                raise FrameSamplingError(source, msg)
             yield FrameSample(timestamp_seconds=timestamp, pixels=pixels)
             index += 1
 
@@ -135,6 +138,11 @@ class FfmpegFrameSampler:
                     f"{timestamp:.6f}",
                     "-i",
                     str(resolved),
+                    # Match ProbedMedia.video_stream: the first non-attached
+                    # video stream. FFmpeg's default picks the highest
+                    # resolution stream instead, which can differ.
+                    "-map",
+                    "0:V:0",
                     "-frames:v",
                     "1",
                     "-an",
