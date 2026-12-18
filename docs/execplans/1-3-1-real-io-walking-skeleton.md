@@ -5,7 +5,7 @@ This ExecPlan (execution plan) is a living document. The sections `Constraints`,
 `Outcomes & retrospective`, `Conformance basis`, and `Verification plan` must
 be kept up to date as work proceeds.
 
-Status: DRAFT (expert-panel review applied; awaiting user approval)
+Status: APPROVED (user authorized implementation on 2026-12-12)
 
 Branch: `1-3-1-real-io-walking-skeleton`
 
