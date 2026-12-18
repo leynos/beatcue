@@ -455,11 +455,11 @@ separate `walking-skeleton` job pinned to `ubuntu-24.04`. The tier decision is:
 The behavioural feature `tests/features/walking_skeleton.feature` has two
 `@media_tools` scenarios: one generates a deterministic solid-colour MP4 with
 the real `ffmpeg` and asserts a one-cue WebVTT file, and one feeds a non-media
-file to the real probe. `tests/test_media_real_process.py` also carries two
-`media_tools` real-binary checks for stream selection and end-of-stream
-exhaustion; the remaining unmarked real-process tests run under `make test`
-when the tools are installed. The other scenarios use CmdMox shims and run
-everywhere.
+file to the real probe. `tests/test_media_real_process.py` also carries three
+`media_tools` real-binary checks for stream selection, display-matrix rotation
+dimensions, and end-of-stream exhaustion; the remaining unmarked real-process
+tests run under `make test` when the tools are installed. The other scenarios
+use CmdMox shims and run everywhere.
 
 The plan's local proof recipe, for a host without FFmpeg, runs the tier on a
 committed tree in a rootless container. Use `git archive HEAD` piped into
