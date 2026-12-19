@@ -27,10 +27,10 @@ REAL_TOOLS_AVAILABLE = FFPROBE is not None and FFMPEG is not None
 # timeout so a stalled child is terminated and reported before pytest kills
 # the test process.
 MEDIA_PROCESS_TIMEOUT_SECONDS = 10.0
-requires_real_media_tools = pytest.mark.skipif(
-    FFPROBE is None or FFMPEG is None,
-    reason="ffprobe and ffmpeg are required for real-process adapter tests",
-)
+# Run the tier decision through a fixture rather than a collection-time skip:
+# an invalid BEATCUE_REQUIRE_MEDIA_TOOLS value must still be reported when a
+# tool is absent, and a skipif mark would run before the fixture could check it.
+requires_real_media_tools = pytest.mark.usefixtures("require_media_tools")
 
 
 @pytest.fixture(scope="session")

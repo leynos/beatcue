@@ -212,15 +212,35 @@ def parse_ppm(data: bytes) -> PixelBuffer:
 
 def _parse_ppm(data: bytes, source: pathlib.Path | None) -> PixelBuffer:
     """Parse a P6 PPM payload with an explicit source for error context."""
-    header, raster_start = _parse_header(data, source)
-    width, height, payload = header.width, header.height, data[raster_start:]
+    header, separator = _parse_header(data, source)
+    width, height = header.width, header.height
     expected = width * height * 3
+    raster_start = _raster_start(data, separator, expected)
+    payload = data[raster_start:]
     if len(payload) != expected:
         _fail(
             source,
             f"PPM payload is {len(payload)} bytes, expected {expected}",
         )
     return PixelBuffer(width=width, height=height, data=payload)
+
+
+def _raster_start(data: bytes, separator: int, expected: int) -> int:
+    """Return the raster offset after the header's one-byte separator.
+
+    The P6 grammar consumes exactly one whitespace byte after ``maxval``. Some
+    producers instead emit a two-byte CRLF line ending, so when the strict
+    one-byte offset cannot match the expected payload length and the separator
+    is CRLF, accept the second byte as padding. The strict case wins whenever
+    its length matches, preserving a valid raster whose first pixel byte is LF.
+    """
+    strict = separator + 1
+    if len(data) - strict == expected:
+        return strict
+    is_crlf = data[separator : separator + 2] == b"\r\n"
+    if is_crlf and len(data) - strict - 1 == expected:
+        return strict + 1
+    return strict
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -232,7 +252,7 @@ class _PpmHeader:
 
 
 def _parse_header(data: bytes, source: pathlib.Path | None) -> tuple[_PpmHeader, int]:
-    """Parse a P6 PPM header and return its dimensions and raster offset."""
+    """Parse a P6 PPM header and return its dimensions and separator offset."""
     magic, position = _read_token(data, 0, source)
     if magic != b"P6":
         _fail(source, f"unsupported PPM magic {magic!r}")
@@ -249,10 +269,7 @@ def _parse_header(data: bytes, source: pathlib.Path | None) -> tuple[_PpmHeader,
         )
     if position >= len(data) or data[position] not in _WHITESPACE:
         _fail(source, "PPM header is missing whitespace before raster")
-    raster_start = position + 1
-    if data[position : position + 2] == b"\r\n":
-        raster_start += 1
-    return _PpmHeader(width=width, height=height), raster_start
+    return _PpmHeader(width=width, height=height), position
 
 
 def _read_token(

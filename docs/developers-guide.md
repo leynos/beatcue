@@ -235,10 +235,14 @@ Adapter layout:
 - `beatcue/adapters/outbound/commands_cuprum.py` is the one place that starts a
   process. It supplies stdin explicitly, maps Cuprum exceptions onto
   `beatcue.domain.command_errors`, enforces the catalogue, and never records
-  environment values. `commands_catalogue.py` centrally declares the approved
-  programs (`ffprobe` and `ffmpeg`), and the composition root builds the one
-  shared runner's catalogue from it; the frame sampler also exports its
-  `REQUIRED_PROGRAMS` declaration.
+  environment values. Missing, non-executable, or malformed programs map to
+  `CommandUnavailableError`, while missing or inaccessible working directories
+  remain `CommandSpawnError`. Every command error carries its originating
+  `CommandRequest`; messages expose only safe fields such as the program and
+  reason, never environment values. `commands_catalogue.py` centrally declares
+  the approved programs (`ffprobe` and `ffmpeg`), and the composition root
+  builds the one shared runner's catalogue from it; the frame sampler also
+  exports its `REQUIRED_PROGRAMS` declaration.
   [ADR 0011](adrs/adr-0011-walking-skeleton-subprocess-boundary-and-media-tools-tier.md)
   records the boundary and allowlist decision.
 - `beatcue/adapters/outbound/media_ffprobe.py` builds the `ffprobe -of json`
@@ -252,7 +256,10 @@ Adapter layout:
   translated command failures preserve the source path and reason.
 - `beatcue/adapters/outbound/frames_ffmpeg.py` samples one PPM frame per
   invocation through the runner, validates the PPM header and payload, and
-  exposes the pure `parse_ppm` helper. It maps `0:V:0` so it samples the same
+  exposes the pure `parse_ppm` helper. The parser consumes exactly one
+  whitespace separator after `maxval`, so a CR separator followed by LF keeps
+  the LF as pixel data while a legacy CRLF header is still accepted when it
+  yields the expected raster length. It maps `0:V:0` so it samples the same
   first non-attached video stream that `ProbedMedia.video_stream` selects, and
   passes `-noautorotate` before `-i` so display-matrix rotation cannot swap the
   decoded PPM dimensions away from the probe's coded stream dimensions. It
@@ -281,7 +288,10 @@ the exact argument vector and independent real-process tests for operating
 system behaviour; do not rely on CmdMox alone to prove that a real tool works.
 Real-process tests and fixture generation use 10-second command deadlines,
 below pytest's 30-second timeout, so a stalled child is cleaned up before
-pytest stops the test.
+pytest stops the test. Real-process tests request the `require_media_tools`
+fixture through their marker rather than a collection-time `skipif`, so an
+invalid `BEATCUE_REQUIRE_MEDIA_TOOLS` value fails before missing tools can turn
+the run into a skip.
 
 Tests for command adapters use CmdMox. Use CmdMox to verify exact command
 vectors and to simulate missing binaries, malformed JSON, non-zero exits, and

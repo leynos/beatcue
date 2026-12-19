@@ -22,6 +22,7 @@ from beatcue.domain.media_errors import (
     MediaFailure,
     MediaProbeError,
 )
+from beatcue.domain.ports import CommandRequest
 
 
 def test_error_families_share_the_domain_base() -> None:
@@ -47,11 +48,45 @@ def test_command_error_aliases_preserve_existing_types() -> None:
 
 def test_missing_program_error_records_its_program() -> None:
     """A missing-program error exposes the program name and family."""
-    error = CommandUnavailableError("ffprobe")
+    request = CommandRequest("ffprobe", ("-version",), 2.0)
+    error = CommandUnavailableError("ffprobe").attach_request(request)
 
+    assert error.request is request
+    assert error.request.program == "ffprobe"
     assert error.program == "ffprobe"
     assert "ffprobe" in str(error)
     assert isinstance(error, errors.DependencyUnavailableError)
+
+
+def test_command_error_preserves_request_without_rendering_environment() -> None:
+    """A command error keeps its request but omits environment values."""
+    request = CommandRequest(
+        "ffprobe",
+        ("-version",),
+        2.0,
+        environment={"BEATCUE_TOKEN": "s3cret"},
+    )
+    error = CommandTimeoutError("ffprobe", 2.0).attach_request(request)
+
+    assert error.request is request
+    assert error.request.program == "ffprobe"
+    assert "s3cret" not in str(error)
+    assert "s3cret" not in repr(error)
+
+
+def test_every_command_error_subclass_retains_a_request() -> None:
+    """The request-bearing contract covers every command error family."""
+    request = CommandRequest("ffprobe", (), 2.0)
+    errors = (
+        CommandTimeoutError("ffprobe", 2.0),
+        CommandUnavailableError("ffprobe"),
+        CommandRunnerContextError("ffprobe"),
+    )
+
+    for error in errors:
+        assert error.request is None
+        assert error.attach_request(request) is error
+        assert error.request is request
 
 
 def test_timeout_error_carries_partial_streams() -> None:

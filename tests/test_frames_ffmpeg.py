@@ -80,6 +80,13 @@ def test_parse_ppm_accepts_comments_and_crlf_header() -> None:
     assert parsed.data == payload
 
 
+def test_parse_ppm_keeps_lf_as_first_pixel_after_cr_separator() -> None:
+    """CR alone is the separator, so a following LF byte belongs to the raster."""
+    parsed = parse_ppm(b"P6\n1 1\n255\r\n\x00\x00")
+
+    assert parsed.data == b"\n\x00\x00"
+
+
 @pytest.mark.parametrize(
     "data",
     [
