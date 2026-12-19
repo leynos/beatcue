@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses as dc
+import math
 import pathlib
 import statistics
 import typing as typ
@@ -179,6 +180,15 @@ def test_synthetic_cue_clamps_end_at_media_duration() -> None:
 
     assert cue.time.start_seconds == pytest.approx(0.95)
     assert cue.time.end_seconds == pytest.approx(1.0)
+
+
+def test_synthetic_cue_keeps_a_positive_span_when_period_rounds_away() -> None:
+    """A sub-ulp frame period cannot collapse a cue inside the media."""
+    cue = build_sampled_frame_cue(_media(duration=2.0, fps=1e20), _frame(1.0))
+
+    assert cue.time.start_seconds == pytest.approx(1.0)
+    assert cue.time.end_seconds == math.nextafter(1.0, math.inf)
+    assert cue.time.start_seconds < cue.time.end_seconds <= 2.0
 
 
 @dc.dataclass

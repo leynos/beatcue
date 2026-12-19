@@ -8,6 +8,7 @@ proof-only and is deleted when roadmap 3.3.2's full analysis use case lands.
 from __future__ import annotations
 
 import dataclasses as dc
+import math
 import typing as typ
 
 from beatcue.domain.cues import AnalysisResult, Cue, CueKind, TimeRange
@@ -113,6 +114,10 @@ def build_sampled_frame_cue(media: MediaMetadata, frame: FrameSample) -> Cue:
     """
     start = frame.timestamp_seconds
     end = min(start + 1.0 / media.fps, media.duration_seconds)
+    if end <= start < media.duration_seconds:
+        # A sub-ulp frame period can round back to ``start``; widen to the
+        # next representable time, which is still within the media duration.
+        end = math.nextafter(start, math.inf)
     means = channel_means(frame.pixels)
     return Cue(
         id="cue_000001",

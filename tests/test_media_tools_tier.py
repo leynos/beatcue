@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
+import subprocess  # ruff: ignore[suspicious-subprocess-import] - fixed argv only, no shell
+import sys
 import typing as typ
 
 import pytest
@@ -129,3 +132,40 @@ def test_media_tools_feature_scenarios_are_marked() -> None:
     assert len(marked_scenarios) == 2
     assert any("Real tools" in name for name in marked_scenarios)
     assert any("non-media file" in name for name in marked_scenarios)
+
+
+@pytest.mark.timeout(60)
+def test_invalid_switch_is_reported_when_a_tool_is_missing(
+    tmp_path: pathlib.Path,
+) -> None:
+    """An invalid switch fails instead of being hidden by a tool skip."""
+    project_root = pathlib.Path(__file__).resolve().parents[1]
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
+    env = os.environ.copy()
+    env[ENV_VAR] = "yes"
+    env["PATH"] = str(empty_bin)
+    command = [
+        sys.executable,
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        ("tests/test_media_real_process.py::test_real_media_tools_are_available_in_ci"),
+    ]
+
+    completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
+        command,
+        cwd=project_root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=45,
+    )
+
+    output = completed.stdout + completed.stderr
+    assert completed.returncode != 0, output
+    assert "must be unset, empty, '0', or '1'" in output
+    assert "skipped" not in output.lower(), output

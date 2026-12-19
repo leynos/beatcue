@@ -25,6 +25,7 @@ Four decisions are worth stating explicitly:
 
 from __future__ import annotations
 
+import errno
 import math
 import typing as typ
 
@@ -221,7 +222,8 @@ class CuprumCommandRunner:
         try:
             builder = sh.make(Program(request.program), catalogue=self._catalogue)
         except UnknownProgramError as exc:
-            raise UnapprovedProgramError(request.program) from exc
+            error = UnapprovedProgramError(request.program).attach_request(request)
+            raise error from exc
         return builder(*request.argv)
 
 
@@ -255,9 +257,11 @@ def _require_explicit_timeout(request: CommandRequest) -> None:
     # first: a caller that omitted the deadline must still receive the
     # documented domain error, not a raw TypeError from the guard itself.
     if timeout is None:
-        raise InvalidCommandRequestError(request.program, timeout)
+        error = InvalidCommandRequestError(request.program, timeout)
+        raise error.attach_request(request)
     if not math.isfinite(timeout) or timeout <= 0:
-        raise InvalidCommandRequestError(request.program, timeout)
+        error = InvalidCommandRequestError(request.program, timeout)
+        raise error.attach_request(request)
 
 
 def _run_command[ResultT](
@@ -267,7 +271,8 @@ def _run_command[ResultT](
     try:
         return command()
     except RunningEventLoopError as exc:
-        raise CommandRunnerContextError(request.program) from exc
+        error = CommandRunnerContextError(request.program).attach_request(request)
+        raise error from exc
 
 
 def _timeout_error(request: CommandRequest, exc: TimeoutExpired) -> CommandTimeoutError:
@@ -277,24 +282,51 @@ def _timeout_error(request: CommandRequest, exc: TimeoutExpired) -> CommandTimeo
         request.timeout_seconds,
         stdout=_as_text(exc.output),
         stderr=_as_text(exc.stderr),
+    ).attach_request(request)
+
+
+def _is_working_directory_failure(request: CommandRequest, exc: OSError) -> bool:
+    """Return whether a start failure belongs to the request's working directory.
+
+    Python reports a failed ``chdir`` with the directory as the exception
+    filename, while a missing or non-executable program is reported under the
+    program's name. The filename check keeps an inaccessible working directory
+    from being misreported as an unusable executable.
+    """
+    if request.cwd is None:
+        return False
+    cwd = str(request.cwd)
+    if exc.filename == cwd:
+        return True
+    # A relative cwd may be reported verbatim, and a resolved absolute path may
+    # be reported instead; neither changes which path the request named.
+    return exc.filename is not None and (
+        str(exc.filename) == cwd or str(request.cwd.resolve()) == str(exc.filename)
     )
 
 
-def _missing_executable_error(
-    request: CommandRequest, exc: FileNotFoundError
+def _is_unusable_executable(exc: OSError) -> bool:
+    """Return whether an OS failure means the approved program cannot execute."""
+    if isinstance(exc, PermissionError):
+        return True
+    if isinstance(exc, FileNotFoundError):
+        return True
+    return exc.errno == errno.ENOEXEC
+
+
+def _start_error(
+    request: CommandRequest, exc: OSError
 ) -> CommandSpawnError | ExecutableNotFoundError:
-    """Classify a missing executable separately from a missing working directory."""
-    # Python reports a failed `cwd` change with that directory as the
-    # exception filename, so a missing working directory must not be
-    # reported as a missing executable.
-    if request.cwd is not None and exc.filename == str(request.cwd):
-        return CommandSpawnError(request.program, exc.strerror or str(exc))
-    return ExecutableNotFoundError(request.program)
-
-
-def _spawn_error(request: CommandRequest, exc: OSError) -> CommandSpawnError:
-    """Build the domain spawn error for an unexpected OS failure."""
-    return CommandSpawnError(request.program, exc.strerror or str(exc))
+    """Translate an OS start failure into the domain's structural error."""
+    if _is_working_directory_failure(request, exc):
+        return CommandSpawnError(
+            request.program, exc.strerror or str(exc)
+        ).attach_request(request)
+    if _is_unusable_executable(exc):
+        return ExecutableNotFoundError(request.program).attach_request(request)
+    return CommandSpawnError(request.program, exc.strerror or str(exc)).attach_request(
+        request
+    )
 
 
 def _translate_failures[ResultT](
@@ -305,10 +337,8 @@ def _translate_failures[ResultT](
         return _run_command(request, command)
     except TimeoutExpired as exc:
         raise _timeout_error(request, exc) from exc
-    except FileNotFoundError as exc:
-        raise _missing_executable_error(request, exc) from exc
     except OSError as exc:
-        raise _spawn_error(request, exc) from exc
+        raise _start_error(request, exc) from exc
 
 
 def _as_text(value: str | bytes | None) -> str | None:

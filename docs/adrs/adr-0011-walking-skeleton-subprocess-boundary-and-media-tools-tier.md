@@ -63,12 +63,16 @@ _Table 1: Walking-skeleton boundary and test-tier options._
   `ProbedMedia.video_stream` describes rather than FFmpeg's default
   highest-resolution choice, and passes `-noautorotate` before `-i` so a
   display matrix cannot swap the decoded PPM dimensions away from the probe's
-  coded stream dimensions. It probes one frame past `max_samples` (default
-  2,400, the design's 10.1 frame budget): an exact-cap stream ends cleanly,
-  while a further frame raises `FrameSamplingError`. This is a skeleton-only
-  sampler: at the design bounds it can spawn about 2,400 processes and move
-  roughly 15 GB of temporary files for 1080p input. Roadmap 3.1.2 chooses the
-  production sampler; OpenCV `VideoCapture` is its main candidate.
+  coded stream dimensions. Its PPM parser consumes the single whitespace byte
+  the specification requires after `maxval`, so an LF immediately following a
+  CR separator remains the first pixel byte; a two-byte CRLF header is accepted
+  only when treating it as one separator yields the expected payload length. It
+  probes one frame past `max_samples` (default 2,400, the design's 10.1 frame
+  budget): an exact-cap stream ends cleanly, while a further frame raises
+  `FrameSamplingError`. This is a skeleton-only sampler: at the design bounds
+  it can spawn about 2,400 processes and move roughly 15 GB of temporary files
+  for 1080p input. Roadmap 3.1.2 chooses the production sampler; OpenCV
+  `VideoCapture` is its main candidate.
 - **Probe contract and WebVTT syntax.** `FfprobeMediaProbe` requests
   `format_name`, `codec_name`, and audio `sample_rate` in addition to timing
   and dimensions, preserving the existing `ProbedMedia` contract, and rejects a
@@ -82,9 +86,11 @@ _Table 1: Walking-skeleton boundary and test-tier options._
   tests that need the real binaries. `BEATCUE_REQUIRE_MEDIA_TOOLS` accepts
   unset, empty, or `0` (skip when a tool is absent), `1` (fail when a tool is
   absent and turn any skipped `media_tools` report into a failure), and fails
-  on any other value. `make test-media` runs the tier with strict mode. A
-  separate `walking-skeleton` CI job runs on `ubuntu-24.04`, installs FFmpeg
-  from the Ubuntu archive with retries, reports both versions, and runs
+  on any other value. The decision is enforced through the session fixture
+  before any tool-presence skip, so an invalid value is reported even when a
+  tool is missing. `make test-media` runs the tier with strict mode. A separate
+  `walking-skeleton` CI job runs on `ubuntu-24.04`, installs FFmpeg from the
+  Ubuntu archive with retries, reports both versions, and runs
   `make test-media`. Real-process tests and fixture generation use 10-second
   command deadlines, below pytest's 30-second timeout, so a stalled child is
   cleaned up before pytest stops the test. The coverage lane is unchanged.
@@ -94,14 +100,20 @@ _Table 1: Walking-skeleton boundary and test-tier options._
   carries an explicit finite positive deadline; Cuprum enforces it natively and
   sends a termination request with a configured grace period before escalation.
   The adapter translates a running-event-loop refusal to
-  `CommandRunnerContextError`, a missing executable to
-  `CommandUnavailableError`, and a timeout to `CommandTimeoutError`. On `main`,
-  the development environment already installs the `core` extra and pins
-  Cuprum, so the earlier plan's `beatcue[core]` self-reference was not needed.
+  `CommandRunnerContextError`, a missing, non-executable, or malformed
+  executable to `CommandUnavailableError`, a missing or inaccessible working
+  directory to `CommandSpawnError`, and a timeout to `CommandTimeoutError`.
+  Every command error retains its originating `CommandRequest`, while
+  diagnostics render only safe fields such as the program and reason and never
+  environment values. On `main`, the development environment already installs
+  the `core` extra and pins Cuprum, so the earlier plan's `beatcue[core]`
+  self-reference was not needed.
 - **Cue proof and provisional kind (D8, D12).** The skeleton creates one
-  `CueKind.KEYFRAME` cue marked synthetic in provenance. `KEYFRAME` is
-  provisional: roadmap 2.2.1 must adopt it (amending design §12) or remove it
-  before the BeatCue JSON schema freezes. `channel_means` exists only in the
+  `CueKind.KEYFRAME` cue marked synthetic in provenance. A frame period that
+  floating-point rounding collapses is widened to the next representable time,
+  preserving `start < end <= duration` for a frame inside the media. `KEYFRAME`
+  is provisional: roadmap 2.2.1 must adopt it (amending design §12) or remove
+  it before the BeatCue JSON schema freezes. `channel_means` exists only in the
   skeleton application module to produce reproducible proof features; design §8
   and [ADR 0001](adr-0001-colourgram-domain-boundary.md) leave the eventual
   owner of colourgram-style feature extraction open for the design owner.

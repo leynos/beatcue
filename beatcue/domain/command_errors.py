@@ -9,7 +9,12 @@ behind the port boundary.
 
 from __future__ import annotations
 
+import typing as typ
+
 from beatcue.domain.errors import BeatCueError, DependencyUnavailableError
+
+if typ.TYPE_CHECKING:
+    from beatcue.domain.ports import CommandRequest
 
 __all__ = [
     "CommandError",
@@ -25,7 +30,31 @@ __all__ = [
 
 
 class CommandError(BeatCueError):
-    """Base class for every command-boundary failure BeatCue distinguishes."""
+    """Base class for every command-boundary failure BeatCue distinguishes.
+
+    Command errors retain the originating :class:`CommandRequest` so callers
+    can inspect the program and policy that failed. Diagnostics render only
+    safe fields such as the program and reason; request environment values are
+    never included in an error message.
+    """
+
+    request: CommandRequest | None = None
+
+    def attach_request(self, request: CommandRequest) -> typ.Self:
+        """Attach the originating request and return this error.
+
+        Parameters
+        ----------
+        request:
+            The request whose execution failed.
+
+        Returns
+        -------
+        Self
+            This error, with ``request`` recorded for callers and diagnostics.
+        """
+        self.request = request
+        return self
 
 
 class InvalidCommandRequestError(CommandError):
@@ -75,7 +104,7 @@ class UnapprovedProgramError(CommandError):
 
 
 class CommandUnavailableError(DependencyUnavailableError, CommandError):
-    """The approved program is not installed or not on the child's `PATH`.
+    """The approved program is missing, non-executable, or not on `PATH`.
 
     BeatCue maps this to a structured dependency error *before* any side
     effect, so a missing `ffprobe` is reported as a capability problem rather
@@ -88,9 +117,9 @@ class CommandUnavailableError(DependencyUnavailableError, CommandError):
         Parameters
         ----------
         program:
-            The catalogued program name that was not found.
+            The catalogued program name that was not found or executed.
         """
-        super().__init__(f"approved program {program!r} is not installed")
+        super().__init__(f"approved program {program!r} is not installed or executable")
         self.program = program
 
 
@@ -119,11 +148,12 @@ class CommandRunnerContextError(CommandError):
 
 
 class CommandSpawnError(CommandError):
-    """A process could not be started for a reason other than absence.
+    """A process could not be started for a reason other than an unusable tool.
 
-    Permission failures, unreadable working directories, and descriptor
-    exhaustion land here. The original operating-system error is preserved as
-    ``__cause__``.
+    An unreadable or missing working directory, descriptor exhaustion, and
+    other launch failures land here. A non-executable or missing program is
+    classified as :class:`CommandUnavailableError` instead. The original
+    operating-system error is preserved as ``__cause__``.
     """
 
     def __init__(self, program: str, reason: str) -> None:

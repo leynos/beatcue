@@ -370,6 +370,16 @@ git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
   source/reason, exposed `MediaAdapterError.reason`, and added the bounded
   last-2,000-character stderr tail to non-zero exit messages with tests. Local
   gates pass; five `media_tools` tests pass.
+- [x] (2026-12-19) CodeRabbit assessment repairs for `eadd1e4` (D22):
+  classified non-executable, malformed, and missing programs as
+  `CommandUnavailableError` while keeping cwd failures as `CommandSpawnError`;
+  command errors retain their originating `CommandRequest` without rendering
+  environment values; the PPM parser keeps an LF following a CR separator as
+  raster data while retaining CRLF-header compatibility; invalid
+  `BEATCUE_REQUIRE_MEDIA_TOOLS` values fail before any missing-tool skip; and
+  cue construction widens a sub-ulp frame period so `start < end` whenever the
+  frame lies inside the media. Local gates pass: 358 passed, 1 skipped; seven
+  `media_tools` tests passed, zero skipped.
 
 ## Surprises & discoveries
 
@@ -487,9 +497,9 @@ git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
 
 - Observation (2026-12-18; counts updated 2026-12-19): measured against the
   live branch-owned base `06ceb6c`, the change is 48 non-ExecPlan files,
-  production +1,806 net lines across 13 files, tests +2,964 net lines across 23
+  production +1,888 net lines across 13 files, tests +3,142 net lines across 23
   test paths (20 counted files; snapshots and fixture JSON are excluded),
-  configuration +49 net lines, and documentation +333 net lines across 7 files.
+  configuration +49 net lines, and documentation +355 net lines across 7 files.
   The approved tolerances are 44 files, 950 production, 1,600 tests, 90
   configuration, and 550 documentation, so files (48 vs 44), production, and
   tests exceed their triggers; configuration and documentation are within
@@ -510,8 +520,19 @@ git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
   messages append at most the last 2,000 characters of `outcome.stderr` while
   the full output remains on `outcome`. All real-process adapter constructors
   and `tests/conftest.py` fixture generation use 10-second deadlines below
-  pytest's 30-second timeout. After the repairs, `make test-media` reports five
-  passed and zero skipped, and `make test` reports 350 passed, 1 skipped.
+  pytest's 30-second timeout. After the D21 repairs, `make test-media` reported
+  five passed and zero skipped, and `make test` reported 350 passed, 1 skipped;
+  after D22 the counts are seven and 358 respectively.
+
+- Observation (2026-12-19): assessment findings on `eadd1e4` exposed five
+  boundary gaps: `PermissionError` and `ENOEXEC` launch failures for a
+  non-executable program were classified as `CommandSpawnError`; command errors
+  did not retain `.request`; the PPM parser discarded an LF that followed a CR
+  separator; a module-level `skipif` could hide an invalid
+  `BEATCUE_REQUIRE_MEDIA_TOOLS` value when tools were absent; and a sub-ulp
+  `1 / fps` could round a cue end back to its start. Each is repaired in D22
+  with a focused regression test, including a real-binary-adjacent subprocess
+  check for the tier switch and a Hypothesis boundary test for cue ranges.
 
 ## Decision log
 
@@ -738,9 +759,9 @@ git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
 - D19. Decision (2026-12-18, implementation; revised after assessments): record
   the tolerance overrun accurately and escalate it rather than compress tests
   artificially or rewrite the approved budgets. Against live base `06ceb6c` the
-  branch-owned diff is 48 non-ExecPlan files (limit 44), +1,806 production
-  lines (limit 950), +2,964 test lines (limit 1,600), +49 configuration lines
-  (limit 90), and +333 documentation lines (limit 550). The 77-file diff
+  branch-owned diff is 48 non-ExecPlan files (limit 44), +1,888 production
+  lines (limit 950), +3,142 test lines (limit 1,600), +49 configuration lines
+  (limit 90), and +355 documentation lines (limit 550). The 77-file diff
   against planning base `9f219c8` includes later `main` commits and is
   main-inclusive, not branch-owned. **Escalation:** the file, production, and
   test overruns require user acceptance or a scope decision; this entry by the
@@ -774,20 +795,38 @@ git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
   tolerance overrun escalation in D19 remains subject to a user decision.
   Date/Author: 2026-12-19, implementation agent.
 
+- D22. Decision (2026-12-19, assessment repair): apply the findings on
+  `eadd1e4`. Translate a missing (`FileNotFoundError`), non-executable
+  (`PermissionError`), or malformed (`OSError` `ENOEXEC`) approved program to
+  `CommandUnavailableError`, while a missing or inaccessible request `cwd`
+  remains `CommandSpawnError`; attach the originating `CommandRequest` to every
+  command error through `CommandError.attach_request`, exposing `.request`
+  without rendering environment values; consume exactly one whitespace
+  separator after `maxval` in P6 PPM and use a CRLF-header fallback only when
+  the strict one-byte separator cannot yield the expected payload length;
+  enforce `BEATCUE_REQUIRE_MEDIA_TOOLS` through the fixture before tool
+  presence, with module-level `usefixtures` instead of `skipif`; and widen a
+  rounded-away frame period to the next representable time so cue ranges remain
+  `0 <= start < end <= duration` whenever the frame timestamp is inside the
+  media. Rationale: the third ExecPlan assessment on `eadd1e4`; the tolerance
+  overrun decision in D19 remains with the user. Date/Author: 2026-12-19,
+  implementation agent.
+
 ## Outcomes & retrospective
 
 Implemented on 2026-12-18, with assessment repairs on 2026-12-19, on branch
 `1-3-1-real-io-walking-skeleton`, rebased onto `06ceb6c`.
 
 - Local validation: `make check-fmt`, `make typecheck`, `make lint`, and
-  `make test` pass (`350 passed, 1 skipped`; the skip is
+  `make test` pass (`358 passed, 1 skipped`; the skip is
   `test_real_media_tools_are_available_in_ci` outside CI). `make test-media`
-  passes on the host with FFmpeg 7.1.5: five `media_tools` tests passed (two
-  real-tool BDD scenarios, real stream-selection, rotated-video dimensions, and
-  exact-cap exhaustion checks), zero skipped. `mbake validate Makefile` passes;
-  workflow contract tests pass. The media-tools negative control with
-  `ffprobe`/`ffmpeg` hidden from `PATH` fails under
-  `BEATCUE_REQUIRE_MEDIA_TOOLS=1` (1 error) and skips permissively (1 skipped).
+  passes on the host with FFmpeg 7.1.5: seven `media_tools` tests passed (two
+  real-tool BDD scenarios, real stream-selection, rotated-video dimensions,
+  exact-cap exhaustion checks, and the runner timeout/byte-capture tests), zero
+  skipped. `mbake validate Makefile` passes; workflow contract tests pass. The
+  media-tools negative control with `ffprobe`/`ffmpeg` hidden from `PATH` fails
+  under `BEATCUE_REQUIRE_MEDIA_TOOLS=1` (1 error), skips permissively (1
+  skipped), and fails an invalid switch instead of skipping.
 - Behaviour: the walking skeleton probes with the expanded `ffprobe` query
   preserving `format_name`, `codec_name`, and `sample_rate_hz`, rejects
   unusable video metadata at the probe boundary, exposes probe `source`,
@@ -807,16 +846,16 @@ Implemented on 2026-12-18, with assessment repairs on 2026-12-19, on branch
   deleted as recorded in ADR 0011.
 - Host counts (branch-owned diff against `06ceb6c`, including untracked files,
   excluding snapshots and fixture JSON from line counts): 48 non-ExecPlan files
-  against the 44-file limit; production `beatcue/` net +1,806 lines across 13
-  files; tests net +2,964 lines across 23 test paths (20 counted files);
-  configuration +49 lines across 3 files; documentation +333 lines across 7
+  against the 44-file limit; production `beatcue/` net +1,888 lines across 13
+  files; tests net +3,142 lines across 23 test paths (20 counted files);
+  configuration +49 lines across 3 files; documentation +355 lines across 7
   files plus this plan. Against planning base `9f219c8` the diff is 77 files
   and includes later `main` changes, so it is not branch-owned. Snapshots:
   `tests/__snapshots__/test_writers_webvtt.ambr` and
   `tests/__snapshots__/test_walking_skeleton_bdd.ambr`.
 - Deviations: D5 self-reference not added (already covered by `main`'s
   `.deps` and dev pin); D6 uses Cuprum 0.2 native timeout/cancellation and
-  running-loop translation; D17–D21 record the rebase adaptation, tolerance
+  running-loop translation; D17–D22 record the rebase adaptation, tolerance
   overrun escalation (user decision pending on the overrun), and assessment
   repairs. The `FORCE_COLOR` hazard remains in vendored `scripts/uv_gate.py`
   (gates use `env -u FORCE_COLOR`); it was not patched locally.
@@ -1322,13 +1361,14 @@ family (§14: `4` means dependency).
 
 - Obligation: `REQ-proof` (end to end).
   Method: pytest-bdd scenarios with real binaries, marked `media_tools`, plus a
-  CmdMox-backed twin that runs everywhere and two standalone real-binary
-  contract checks marked `media_tools`. Artefacts:
+  CmdMox-backed twin that runs everywhere plus standalone real-binary contract
+  checks marked `media_tools` in the real-process and runner suites. Artefacts:
   `tests/features/walking_skeleton.feature`,
   `tests/test_walking_skeleton_bdd.py`, `tests/test_media_real_process.py`,
+  `tests/test_commands_cuprum.py`,
   `tests/__snapshots__/test_walking_skeleton_bdd.ambr`. Evidence: the CI job
   runs `make test-media` with `BEATCUE_REQUIRE_MEDIA_TOOLS=1`; on the
-  implementation host, five `media_tools` tests passed, zero skipped.
+  implementation host, seven `media_tools` tests passed, zero skipped.
   Non-vacuity: with `ffprobe` and `ffmpeg` hidden from `PATH`,
   `BEATCUE_REQUIRE_MEDIA_TOOLS=1` makes a marked real-process test fail
   (observed: 1 error) while permissive mode skips it (observed: 1 skipped); see
@@ -1819,9 +1859,9 @@ Behavioural acceptance:
   starts with `WEBVTT`, then a blank line and `NOTE Generated by BeatCue`,
   contains one cue `00:00:00.000 --> 00:00:00.250`, and its payload's `mean_r`,
   `mean_g`, and `mean_b` are within 12 of 51, 102, and 204.
-- On the implementation host (FFmpeg 7.1.5), `make test` passes with 350 passed
+- On the implementation host (FFmpeg 7.1.5), `make test` passes with 358 passed
   and 1 skipped (`test_real_media_tools_are_available_in_ci` outside CI), and
-  `make test-media` reports five passed and zero skipped.
+  `make test-media` reports seven passed and zero skipped.
 - With `ffprobe` and `ffmpeg` hidden from `PATH`,
   `BEATCUE_REQUIRE_MEDIA_TOOLS=1` fails a marked real-process test (observed: 1
   error) while permissive mode skips it (observed: 1 skipped), confirming the
@@ -1947,12 +1987,16 @@ in `make test` unless stated otherwise.
   `ChannelMeans(51.0, 102.0, 204.0)`, and the Hypothesis property matched the
   independent `statistics.fmean` oracle for generated buffers.
 - `INV-cue-within-media`: the Hypothesis property passed over generated
-  duration/fps/timestamp values, and
+  duration/fps/timestamp values,
   `test_synthetic_cue_clamps_end_at_media_duration` confirmed the `t_0 + 1/fps
-  > duration` clamp at `(0.95, 1.0, 4 fps)`.
+  > duration` clamp at `(0.95, 1.0, 4 fps)`, and
+  `test_synthetic_cue_keeps_a_positive_span_when_period_rounds_away` confirmed
+  the `(1.0, 2.0, 1e20 fps)` boundary widens to the next representable time.
 - `INV-ppm-roundtrip`: the Hypothesis round trip passed for generated images;
   the eleven-row malformed-payload table each raised `FrameSamplingError`;
-  comment/CRLF acceptance passed.
+  comment/CRLF acceptance passed, and
+  `test_parse_ppm_keeps_lf_as_first_pixel_after_cr_separator` kept LF as pixel
+  data after a one-byte CR separator.
 - `INV-probe-mapping`: `test_fixture_document_maps_to_media_metadata` verified
   the expanded captured document preserves `format_name` and video `codec_name`;
   `test_document_with_audio_preserves_sample_rate` verified audio
@@ -1985,8 +2029,10 @@ in `make test` unless stated otherwise.
   `test_validator_rejects_a_missing_blank_line_after_the_header` confirmed the
   legacy `WEBVTT\nNOTE` shape is rejected.
 - `L-runner-translation`: the exact-vector CmdMox test, non-zero-exit outcome,
-  disallowed-program, missing-binary, real `sleep` timeout with partial output,
-  invalid-timeout rows, and running-event-loop translation all passed.
+  disallowed-program, missing-binary, non-executable and `ENOEXEC` program
+  classification, inaccessible-cwd spawn distinction, real timeout with partial
+  output, invalid-timeout rows, request retention with environment redaction,
+  and running-event-loop translation all passed.
 - `L-sampler-lazy`: the lazy CmdMox sequence passed with one invocation per
   `next()` and no leaked temporary directory; exact-cap termination passed with
   two invocations and clean `StopIteration`; cap-plus-one raised
@@ -2007,15 +2053,20 @@ in `make test` unless stated otherwise.
   -m pytest …`
   exited 1 with 1 strict-mode error (skipped report converted to failure); the
   same command without strict mode exited 0 with 1 skipped.
+  `test_invalid_switch_is_reported_when_a_tool_is_missing` also confirmed that
+  `BEATCUE_REQUIRE_MEDIA_TOOLS=yes` with tools hidden fails with the accepted
+  values message instead of skipping.
 - `INV-no-subprocess`: production AST scan passed and the inline forbidden-form
   scanner tests passed.
-- `REQ-proof`: `make test-media` passed five `media_tools` tests with zero
+- `REQ-proof`: `make test-media` passed seven `media_tools` tests with zero
   skipped (`test_sampler_exhausts_a_real_stream_at_the_exact_cap`,
   `test_probe_and_sampler_select_the_same_real_video_stream`,
   `test_probe_and_sampler_match_coded_dimensions_with_rotation`,
-  `test_real_tools_build_a_one_cue_webvtt_file`, and
-  `test_non_media_file_is_rejected_by_the_real_probe`); `make test` passed 350
-  tests with 1 CI-guard skip.
+  `test_real_tools_build_a_one_cue_webvtt_file`,
+  `test_non_media_file_is_rejected_by_the_real_probe`,
+  `test_timeout_terminates_the_child_and_reports_partial_output`, and
+  `test_run_bytes_returns_the_child_bytes`); `make test` passed 358 tests with
+  1 CI-guard skip.
 
 Expert-panel review (2026-11-17): Pandalump and Telefono (structure and
 contracts) — proceed with conditions; Doggylump and Buzzy Bee (failure modes
@@ -2320,6 +2371,11 @@ File inventory (39 files; the limit in `Tolerances` is 44):
   real-process deadlines and fixture generation at 10 s, completed probe
   diagnostics (source, reason, bounded stderr), refreshed tolerance counts, and
   updated ADR 0011 and the developers' guide.
+- 2026-12-19: ExecPlan assessment repair (D22). Classified unusable executables
+  as `CommandUnavailableError` and retained `CommandRequest` on command errors;
+  preserved an LF pixel byte after a CR PPM separator while accepting CRLF
+  headers; validated the media-tools switch before skips; and widened rounded
+  zero-length cue spans; updated ADR 0011 and the developers' guide.
 - 2026-11-17: expert-panel revision. Fixed the lost `\u003e` escape text
   (D9); compacted the domain to four modules and generated the fixture at test
   time (D13), lowering the file inventory from about 56 to 39 and the
