@@ -76,6 +76,10 @@ right source of truth for use, maintenance, design, and planning work.
   adrs/adr-0010-main-owns-coverage-publication.md)
   - Accepted split between the pull-request coverage ratchet and the
     CodeScene publisher on `main`.
+- [ADR 0011: Walking-skeleton subprocess boundary and media-tools test tier](
+  adrs/adr-0011-walking-skeleton-subprocess-boundary-and-media-tools-tier.md)
+  - Accepted process boundary, proof-only frame sampler, and media-tools test
+    tier for the real-I/O walking skeleton.
 
 ## Plans
 
@@ -99,3 +103,6 @@ right source of truth for use, maintenance, design, and planning work.
     - Plan for importing hexagonal architecture enforcement guidance.
   - [Resolve BeatCue Logisphere design stage review](execplans/resolve-beatcue-logisphere-design-stage-review.md)
     - Plan for resolving design-stage review findings.
+  - [Implement the real-I/O walking skeleton](execplans/1-3-1-real-io-walking-skeleton.md)
+    - Plan for probing, sampling, and writing one WebVTT cue through the
+      hexagonal boundaries.

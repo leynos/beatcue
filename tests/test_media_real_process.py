@@ -20,9 +20,14 @@ import pytest
 
 # The fixtures are generated with ffprobe and ffmpeg, so the skip guard for
 # real tools lives beside them in this package's conftest.
-from conftest import REAL_TOOLS_AVAILABLE, requires_real_media_tools
+from conftest import (
+    MEDIA_PROCESS_TIMEOUT_SECONDS,
+    REAL_TOOLS_AVAILABLE,
+    requires_real_media_tools,
+)
 
 from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
+from beatcue.adapters.outbound.frames_ffmpeg import FfmpegFrameSampler
 from beatcue.adapters.outbound.media_ffmpeg_audio import (
     TARGET_SAMPLE_RATE_HZ,
     FfmpegAudioExtractor,
@@ -39,32 +44,122 @@ pytestmark = requires_real_media_tools
 
 
 def test_probe_reads_real_media(clip_with_audio: pathlib.Path) -> None:
-    """`ffprobe` reports the streams the fixture actually contains."""
-    media = FfprobeMediaProbe(CuprumCommandRunner()).probe(clip_with_audio)
+    """`ffprobe` reports the streams and fields the fixture contains."""
+    probe = FfprobeMediaProbe(
+        CuprumCommandRunner(), timeout_seconds=MEDIA_PROCESS_TIMEOUT_SECONDS
+    )
+    media = probe.probe(clip_with_audio)
 
     assert media.duration_seconds > 0
     assert media.has_audio
+    assert media.format_name
     assert media.video_stream is not None
+    assert media.video_stream.codec_name == "mpeg4"
     assert media.video_stream.width == 160
     assert media.video_stream.height == 120
     assert {stream.kind for stream in media.streams} >= {
         MediaStreamKind.VIDEO,
         MediaStreamKind.AUDIO,
     }
+    audio = [stream for stream in media.streams if stream.kind is MediaStreamKind.AUDIO]
+    assert audio
+    assert audio[0].sample_rate_hz == 48_000
 
 
 def test_probe_reports_media_without_audio(clip_without_audio: pathlib.Path) -> None:
     """A video-only fixture yields a valid probe with no audio stream."""
-    media = FfprobeMediaProbe(CuprumCommandRunner()).probe(clip_without_audio)
+    probe = FfprobeMediaProbe(
+        CuprumCommandRunner(), timeout_seconds=MEDIA_PROCESS_TIMEOUT_SECONDS
+    )
+    media = probe.probe(clip_without_audio)
 
     assert not media.has_audio
     assert media.video_stream is not None
 
 
+@pytest.mark.media_tools
+def test_sampler_exhausts_a_real_stream_at_the_exact_cap(
+    clip_without_audio: pathlib.Path, require_media_tools: None
+) -> None:
+    """Real end of stream terminates cleanly at an exact max_samples cap."""
+    sampler = FfmpegFrameSampler(
+        CuprumCommandRunner(),
+        timeout_seconds=MEDIA_PROCESS_TIMEOUT_SECONDS,
+        max_samples=10,
+    )
+    frames = list(sampler.sample(clip_without_audio, sample_fps=5.0))
+
+    assert [round(frame.timestamp_seconds, 3) for frame in frames] == [
+        0.0,
+        0.2,
+        0.4,
+        0.6,
+        0.8,
+        1.0,
+        1.2,
+        1.4,
+        1.6,
+        1.8,
+    ]
+    assert all(
+        (frame.pixels.width, frame.pixels.height) == (160, 120) for frame in frames
+    )
+
+
+@pytest.mark.media_tools
+def test_probe_and_sampler_select_the_same_real_video_stream(
+    clip_with_two_video_streams: pathlib.Path, require_media_tools: None
+) -> None:
+    """The sampler decodes the first non-attached stream the probe selected."""
+    runner = CuprumCommandRunner()
+    media = FfprobeMediaProbe(
+        runner, timeout_seconds=MEDIA_PROCESS_TIMEOUT_SECONDS
+    ).probe(clip_with_two_video_streams)
+
+    assert media.video_stream is not None
+    assert media.video_stream.stream_index == 0
+    assert (media.video_stream.width, media.video_stream.height) == (16, 16)
+
+    first = next(
+        FfmpegFrameSampler(
+            runner, timeout_seconds=MEDIA_PROCESS_TIMEOUT_SECONDS
+        ).sample(clip_with_two_video_streams, sample_fps=2.0)
+    )
+    pixels = first.pixels
+    assert (pixels.width, pixels.height) == (16, 16)
+    count = pixels.width * pixels.height
+    assert sum(pixels.data[0::3]) / count > 200
+    assert sum(pixels.data[2::3]) / count < 60
+
+
+@pytest.mark.media_tools
+def test_probe_and_sampler_match_coded_dimensions_with_rotation(
+    clip_with_rotation: pathlib.Path, require_media_tools: None
+) -> None:
+    """Display rotation metadata cannot swap the sampled frame dimensions."""
+    runner = CuprumCommandRunner()
+    media = FfprobeMediaProbe(
+        runner, timeout_seconds=MEDIA_PROCESS_TIMEOUT_SECONDS
+    ).probe(clip_with_rotation)
+
+    assert media.video_stream is not None
+    assert (media.video_stream.width, media.video_stream.height) == (64, 48)
+
+    first = next(
+        FfmpegFrameSampler(
+            runner, timeout_seconds=MEDIA_PROCESS_TIMEOUT_SECONDS
+        ).sample(clip_with_rotation, sample_fps=2.0)
+    )
+    assert (first.pixels.width, first.pixels.height) == (64, 48)
+
+
 def test_probe_rejects_unrecognized_media(corrupt_media: pathlib.Path) -> None:
     """A non-media file surfaces the failed command result, not a guess."""
+    probe = FfprobeMediaProbe(
+        CuprumCommandRunner(), timeout_seconds=MEDIA_PROCESS_TIMEOUT_SECONDS
+    )
     with pytest.raises(MediaProbeError) as excinfo:
-        FfprobeMediaProbe(CuprumCommandRunner()).probe(corrupt_media)
+        probe.probe(corrupt_media)
 
     assert excinfo.value.outcome is not None
     assert not excinfo.value.outcome.succeeded
@@ -77,9 +172,10 @@ def test_extract_to_file_writes_decodable_pcm(
     import wave
 
     destination = tmp_path / "audio.wav"
-    extraction = FfmpegAudioExtractor(CuprumCommandRunner()).extract_to_file(
-        clip_with_audio, destination
+    extractor = FfmpegAudioExtractor(
+        CuprumCommandRunner(), timeout_seconds=MEDIA_PROCESS_TIMEOUT_SECONDS
     )
+    extraction = extractor.extract_to_file(clip_with_audio, destination)
 
     assert extraction.path == destination
     with wave.open(str(destination), "rb") as handle:
@@ -92,7 +188,9 @@ def test_extract_to_bytes_matches_file_backed_duration(
     clip_with_audio: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
     """Piped and file-backed delivery describe the same audio duration."""
-    extractor = FfmpegAudioExtractor(CuprumCommandRunner())
+    extractor = FfmpegAudioExtractor(
+        CuprumCommandRunner(), timeout_seconds=MEDIA_PROCESS_TIMEOUT_SECONDS
+    )
     file_extraction = extractor.extract_to_file(clip_with_audio, tmp_path / "a.wav")
     piped = extractor.extract_to_bytes(clip_with_audio)
 
@@ -111,9 +209,10 @@ def test_extract_reports_no_audio_as_a_diagnostic(
     clip_without_audio: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
     """A real video-only input yields a diagnostic, not an extraction error."""
-    extraction = FfmpegAudioExtractor(CuprumCommandRunner()).extract_to_file(
-        clip_without_audio, tmp_path / "audio.wav"
+    extractor = FfmpegAudioExtractor(
+        CuprumCommandRunner(), timeout_seconds=MEDIA_PROCESS_TIMEOUT_SECONDS
     )
+    extraction = extractor.extract_to_file(clip_without_audio, tmp_path / "audio.wav")
 
     assert extraction.has_audio is False
     assert extraction.path is None
@@ -142,7 +241,7 @@ def test_runner_runs_in_the_requested_working_directory(
                 "wav",
                 "out.wav",
             ),
-            timeout_seconds=30.0,
+            timeout_seconds=MEDIA_PROCESS_TIMEOUT_SECONDS,
             cwd=workdir,
         )
     )

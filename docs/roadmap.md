@@ -109,10 +109,8 @@ beatcue-technical-design.md §§5, 8, 9, 13.2, and 16, and
 beatcue-logisphere-design-stage-review.md §4 scenario A and §8 recommended step
 5.
 
-- [ ] 1.3.1. Implement the real-I/O walking skeleton.
+- [x] 1.3.1. Implement the real-I/O walking skeleton.
   - Requires 1.2.3.
-  - The Cuprum-backed `ffprobe` port is in place (`FfprobeMediaProbe`); the
-    frame-sampler, cue and writer parts of the skeleton remain.
   - Probe a tiny media fixture through the Cuprum-backed `ffprobe` port, sample
     one frame through the frame-sampler port, create one synthetic cue in the
     application layer, and write one WebVTT file through the writer port.
@@ -120,6 +118,10 @@ beatcue-logisphere-design-stage-review.md §4 scenario A and §8 recommended ste
   - Success: one command or test proves
     `ffprobe` -> one sampled frame -> one-cue WebVTT through the
     domain/application/adapter boundaries.
+  - Implementation:
+    [ADR 0011](adrs/adr-0011-walking-skeleton-subprocess-boundary-and-media-tools-tier.md)
+    records the subprocess boundary, proof-only sampler, and media-tools tier;
+    `make test-media` runs the strict real-binary proof.
 
 ### 1.4. Build the shared fixture and contract-test spine
 
@@ -241,7 +243,8 @@ beatcue-technical-design.md §§9, 10, 16, and 18.
   - Preserve sample timestamps and report partial-read failures explicitly.
   - See beatcue-technical-design.md §§8-10 and 18.
   - Success: generated media fixtures produce monotonic timestamps tied to the
-    probed duration.
+    probed duration, and sparse or variable-frame-rate streams must not end
+    sampling early.
 - [ ] 3.1.3. Implement `ffmpeg` audio extraction and librosa feature loading.
   - Requires 3.1.1 and 1.4.3.
   - Return RMS, onset strength, tempo, beat times, or a no-audio diagnostic.

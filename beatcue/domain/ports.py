@@ -13,13 +13,30 @@ accepts a shell string, and it never leaves the timeout optional.
 
 from __future__ import annotations
 
+import dataclasses as dc
 import typing as typ
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
     import pathlib
 
-    from beatcue.domain.media import ProbedMedia
+    from beatcue.domain.cues import AnalysisResult
+    from beatcue.domain.media import FrameSample, MediaMetadata, ProbedMedia
+
+
+__all__ = [
+    "AudioExtraction",
+    "AudioExtractor",
+    "BytesCommandOutcome",
+    "CommandOutcome",
+    "CommandRequest",
+    "CommandRunner",
+    "CueWriter",
+    "FrameSampler",
+    "MediaProbe",
+    "OutputTarget",
+    "WriteResult",
+]
 
 
 class CommandOutcome(typ.NamedTuple):
@@ -133,7 +150,7 @@ class CommandRunner(typ.Protocol):
 class MediaProbe(typ.Protocol):
     """Return the media facts BeatCue needs from one source path."""
 
-    def probe(self, source: pathlib.Path) -> ProbedMedia:
+    def probe(self, source: pathlib.Path) -> ProbedMedia | MediaMetadata:
         """Describe ``source``.
 
         Raises
@@ -185,5 +202,51 @@ class AudioExtractor(typ.Protocol):
         beatcue.domain.media_errors.AudioExtractionError
             If the tool is missing or fails for a reason other than absent
             audio.
+        """
+        ...
+
+
+class FrameSampler(typ.Protocol):
+    """Produce sampled frames and timestamps from a video source."""
+
+    def sample(
+        self, source: pathlib.Path, *, sample_fps: float
+    ) -> cabc.Iterable[FrameSample]:
+        """Yield frames sampled at ``sample_fps`` from ``source``.
+
+        Raises
+        ------
+        beatcue.domain.errors.FrameSamplingError
+            If sampling fails or exceeds its frame budget.
+        """
+        ...
+
+
+@dc.dataclass(frozen=True, slots=True, kw_only=True)
+class OutputTarget:
+    """Where a writer publishes its output and whether replacement is allowed."""
+
+    path: pathlib.Path
+    overwrite: bool = False
+
+
+@dc.dataclass(frozen=True, slots=True, kw_only=True)
+class WriteResult:
+    """The published output path and the number of cues written."""
+
+    path: pathlib.Path
+    cue_count: int
+
+
+class CueWriter(typ.Protocol):
+    """Write one analysis result to a target output."""
+
+    def write(self, result: AnalysisResult, target: OutputTarget) -> WriteResult:
+        """Publish ``result`` to ``target``.
+
+        Raises
+        ------
+        beatcue.domain.errors.OutputExistsError
+            If the target exists and overwriting is not allowed.
         """
         ...

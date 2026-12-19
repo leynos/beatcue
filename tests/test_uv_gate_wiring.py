@@ -54,6 +54,7 @@ GATES: tuple[tuple[str, tuple[str, ...], bool, bool], ...] = (
         True,
     ),
     ("test", ("cv005-contracts", "pytest", "which"), True, True),
+    ("test-media", ("pytest",), True, True),
     ("check-fmt", ("ruff",), True, True),
 )
 # The targets whose own recipe runs the helper's prepare.
@@ -89,27 +90,52 @@ def uv_mentions(makefile: str) -> list[str]:
     return [" ".join(line.split()) for line in lines if UV_WORD.search(line)]
 
 
+def _is_leading_word(word: str) -> bool:
+    """Return whether a token is a recipe prefix or assignment, not a command."""
+    trimmed = word.lstrip("@+-")
+    if trimmed in LEADING_WORDS:
+        return True
+    if not trimmed:
+        return True
+    return re.fullmatch(r"\w+=\S*", word) is not None
+
+
+def _strip_leading_words(words: list[str]) -> list[str]:
+    """Remove recipe prefixes and assignments before the command word."""
+    while words and _is_leading_word(words[0]):
+        words = words[1:]
+    return words
+
+
+def _strip_xargs(words: list[str]) -> list[str]:
+    """Remove an ``xargs`` wrapper and its valued options."""
+    if not words or words[0] != "xargs":
+        return words
+    words = words[1:]
+    while words and words[0].startswith("-"):
+        flag = words.pop(0)
+        if flag in XARGS_VALUED and words:
+            words.pop(0)
+    return words
+
+
+def _marker_call(segment: str) -> str | None:
+    """Return the marker command in one recipe segment, if present."""
+    words = segment.replace("(", " ").replace("{", " ").split()
+    words = _strip_xargs(_strip_leading_words(words))
+    if not words or words[0].lstrip("@+-") != MARKER:
+        return None
+    return " ".join(words).lstrip("@+-")
+
+
 def helper_calls(printed: str) -> list[str]:
     """Return the commands in make's printed recipes that run the marker."""
-    calls = []
-    for line in printed.splitlines():
-        for segment in SEGMENT_SPLIT.split(COMMENT.sub("", line)):
-            words = segment.replace("(", " ").replace("{", " ").split()
-            while words and (
-                words[0].lstrip("@+-") in LEADING_WORDS
-                or re.fullmatch(r"\w+=\S*", words[0])
-                or not words[0].lstrip("@+-")
-            ):
-                words = words[1:]
-            if words[:1] == ["xargs"]:
-                words = words[1:]
-                while words and words[0].startswith("-"):
-                    flag = words.pop(0)
-                    if flag in XARGS_VALUED and words:
-                        words.pop(0)
-            if words and words[0].lstrip("@+-") == MARKER:
-                calls.append(" ".join(words).lstrip("@+-"))
-    return calls
+    segments = (
+        segment
+        for line in printed.splitlines()
+        for segment in SEGMENT_SPLIT.split(COMMENT.sub("", line))
+    )
+    return [call for segment in segments if (call := _marker_call(segment)) is not None]
 
 
 def tools_run(calls: list[str]) -> set[str]:
