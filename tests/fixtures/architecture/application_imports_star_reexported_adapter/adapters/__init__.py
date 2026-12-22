@@ -2,6 +2,6 @@
 
 from __future__ import annotations
 
-from .outbound import *  # ruff: ignore[undefined-local-with-import-star] - intentional star re-export for public API
+from .outbound import *  # ruff: ignore[star-import] - intentional star re-export for public API
 
-__all__ = ["StorageAdapter"]  # ruff: ignore[undefined-local-with-import-star-usage] - explicit public API symbol
+__all__ = ["StorageAdapter"]  # ruff: ignore[possibly-undefined-name-with-star-import] - explicit public API symbol
