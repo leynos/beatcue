@@ -40,6 +40,33 @@ if typ.TYPE_CHECKING:
 REQUEST = CommandRequest("ffprobe", ("-version",), 5.0)
 
 
+class _OutcomeCommon(typ.TypedDict):
+    """Recorded fields shared by the fake text and byte outcomes."""
+
+    program: str
+    argv: tuple[str, ...]
+    cwd: pathlib.Path | None
+    environment_keys: tuple[str, ...]
+    timeout_seconds: float
+    exit_code: int
+    duration_seconds: float
+    resolved_path: str | None
+
+
+def _common_outcome(request: CommandRequest) -> _OutcomeCommon:
+    """Return the shared recorded fields for a fake successful outcome."""
+    return {
+        "program": request.program,
+        "argv": request.argv,
+        "cwd": request.cwd,
+        "environment_keys": tuple(sorted(request.environment or {})),
+        "timeout_seconds": request.timeout_seconds,
+        "exit_code": 0,
+        "duration_seconds": 0.01,
+        "resolved_path": None,
+    }
+
+
 class _FakeRunner:
     """A runner that records requests and returns a canned outcome."""
 
@@ -50,34 +77,12 @@ class _FakeRunner:
     def run(self, request: CommandRequest) -> CommandOutcome:
         """Record ``request`` and return a successful text outcome."""
         self.requests.append(request)
-        return CommandOutcome(
-            program=request.program,
-            argv=request.argv,
-            cwd=request.cwd,
-            environment_keys=tuple(sorted(request.environment or {})),
-            timeout_seconds=request.timeout_seconds,
-            exit_code=0,
-            stdout="{}",
-            stderr="",
-            duration_seconds=0.01,
-            resolved_path=None,
-        )
+        return CommandOutcome(**_common_outcome(request), stdout="{}", stderr="")
 
     def run_bytes(self, request: CommandRequest) -> BytesCommandOutcome:
         """Record ``request`` and return a successful byte outcome."""
         self.requests.append(request)
-        return BytesCommandOutcome(
-            program=request.program,
-            argv=request.argv,
-            cwd=request.cwd,
-            environment_keys=tuple(sorted(request.environment or {})),
-            timeout_seconds=request.timeout_seconds,
-            exit_code=0,
-            stdout=b"",
-            stderr=b"",
-            duration_seconds=0.01,
-            resolved_path=None,
-        )
+        return BytesCommandOutcome(**_common_outcome(request), stdout=b"", stderr=b"")
 
 
 def test_fake_runner_satisfies_the_command_runner_port() -> None:
@@ -154,8 +159,10 @@ def test_probe_uses_the_injected_runner() -> None:
 
     (request,) = runner.requests
     assert request.program == "ffprobe"
-    assert "-print_format" in request.argv
+    assert "-of" in request.argv
     assert "json" in request.argv
+    assert "-show_entries" in request.argv
+    assert str(pathlib.Path("clip.mp4").resolve()) == request.argv[-1]
 
 
 def test_spawn_error_names_the_program_and_reason() -> None:

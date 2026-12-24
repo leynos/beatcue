@@ -194,6 +194,7 @@ The package layout groups by feature while preserving the hexagonal boundary:
 ```plaintext
 beatcue/
   domain/
+    errors.py
     cues.py
     features.py
     media.py
@@ -217,7 +218,10 @@ beatcue/
       audio_librosa.py
       captions_transformers.py
       commands_cuprum.py
+      frames_ffmpeg.py
       frames_opencv.py
+      media_ffprobe.py
+      media_ffprobe_parse.py
       jobs_jsonl.py
       objects_florence2.py
       profiles_toml.py
@@ -229,6 +233,14 @@ beatcue/
     cli_config.py
     compose.py
 ```
+
+_Figure 2: Intended package layout._ The walking skeleton adds
+`domain/errors.py`, `application/walking_skeleton.py`,
+`adapters/outbound/media_ffprobe.py`, `adapters/outbound/frames_ffmpeg.py`, and
+`adapters/outbound/writers_webvtt.py`; the frame sampler is proof-only and
+roadmap 3.1.2 chooses the production sampler.
+[ADR 0011](adrs/adr-0011-walking-skeleton-subprocess-boundary-and-media-tools-tier.md)
+records this boundary.
 
 ### 6.1. Dependency groups and optional capabilities
 
@@ -294,9 +306,15 @@ class CueKind(enum.StrEnum):
     ENTRY = "entry"
     EXIT = "exit"
     CAPTION = "caption"
+    # Provisional for the walking skeleton; roadmap 2.2.1 must adopt or remove
+    # it before the BeatCue JSON schema freezes.
+    KEYFRAME = "keyframe"
 
 
-@dc.dataclass(frozen=True, slots=True)
+type ProvenanceValue = str | int | float | bool | None
+
+
+@dc.dataclass(frozen=True, slots=True, kw_only=True)
 class TimeRange:
     start_seconds: float
     end_seconds: float
@@ -314,7 +332,7 @@ class ObjectObservation:
     exit_side: str
 
 
-@dc.dataclass(frozen=True, slots=True)
+@dc.dataclass(frozen=True, slots=True, kw_only=True)
 class Cue:
     id: str
     kind: CueKind
@@ -322,12 +340,12 @@ class Cue:
     label: str
     confidence: float
     annotation: str | None
-    features: dict[str, float]
+    features: tuple[tuple[str, float], ...]
     objects: tuple[ObjectObservation, ...]
-    provenance: dict[str, typ.Any]
+    provenance: tuple[tuple[str, ProvenanceValue], ...]
 
 
-@dc.dataclass(frozen=True, slots=True)
+@dc.dataclass(frozen=True, slots=True, kw_only=True)
 class MediaMetadata:
     source_path: str
     duration_seconds: float
@@ -345,7 +363,7 @@ class Diagnostic:
     details: dict[str, typ.Any]
 
 
-@dc.dataclass(frozen=True, slots=True)
+@dc.dataclass(frozen=True, slots=True, kw_only=True)
 class AnalysisResult:
     media: MediaMetadata
     cues: tuple[Cue, ...]
@@ -358,10 +376,15 @@ class AnalysisResult:
 ```
 
 `TimeRange` enforces `0 <= start_seconds <= end_seconds`. Cue confidence is a
-closed interval from `0.0` to `1.0`. A cue ID is stable for a given input,
-configuration, and cue ordering so snapshot tests can compare complete outputs.
-V1 cue IDs are deterministic sequence IDs assigned after final cue sorting and
-fusion: `cue_000001`, `cue_000002`, and so on. The sort key is
+closed interval from `0.0` to `1.0`. `CueKind.KEYFRAME` is provisional for the
+walking skeleton (ADR 0011). The implemented domain subset uses immutable
+keyword-only records with key-sorted unique feature and provenance pairs rather
+than mutable mappings, so cues are hashable and survive a pickle round trip.
+`FrameSample.timestamp_seconds` is the presentation timestamp of the decoded
+frame. A cue ID is stable for a given input, configuration, and cue ordering so
+snapshot tests can compare complete outputs. V1 cue IDs are deterministic
+sequence IDs assigned after final cue sorting and fusion: `cue_000001`,
+`cue_000002`, and so on. The sort key is
 `(start_seconds, end_seconds, kind, label, feature fingerprint)`. Source media
 fingerprints, command identities, and model names belong in `provenance`, not
 in the cue ID. This keeps snapshot diffs readable while preserving enough
@@ -452,6 +475,22 @@ class CueWriter(typ.Protocol):
 `FrameSample` is a domain-owned timestamp plus an implementation-neutral pixel
 buffer, not an OpenCV or NumPy object. Raw OpenCV frames, NumPy arrays, and
 librosa arrays remain adapter-internal.
+
+The `CommandRunner` protocol is the process boundary required by design §16
+([ADR 0011](adrs/adr-0011-walking-skeleton-subprocess-boundary-and-media-tools-tier.md)):
+
+```python
+class CommandRunner(typ.Protocol):
+    def run(self, request: CommandRequest) -> CommandOutcome: ...
+    def run_bytes(self, request: CommandRequest) -> BytesCommandOutcome: ...
+```
+
+`CommandRequest` carries an approved program name, a tuple argument vector, an
+explicit timeout, and optional working directory, environment overlay, and
+stdin text. `CommandOutcome` records executable identity, argument vector,
+working directory, environment overlay keys, timeout, exit status, captured
+text streams, duration, and resolved path; `BytesCommandOutcome` carries the
+child's bytes for non-text tools.
 [ADR 0001](adrs/adr-0001-colourgram-domain-boundary.md) records that the
 colourgram is a domain-facing feature series derived from adapter-owned frame
 data.
@@ -714,12 +753,17 @@ record for this schema choice. This resolves the schema deferral called out in
 ### 13.2. WebVTT
 
 WebVTT output contains metadata cues with compact JSON payloads. The writer
-uses ASCII JSON by default with `ensure_ascii=True`. Timestamps are rounded to
-the nearest millisecond, and the writer then enforces `start <= end`. This
+uses ASCII JSON by default with `ensure_ascii=True` and escapes `>` as
+`\u003e`, so payloads never contain the WebVTT timing arrow. Timestamps are
+rounded to the nearest millisecond with ties away from zero, and each cue's end
+must be strictly greater than its start. When rounding leaves no positive
+duration, the writer widens the end by one millisecond, or moves the start back
+one millisecond when the end is already at the rounded media duration. This
 keeps agent and LLM consumption stable even when human captions contain Unicode.
 
 ```vtt
 WEBVTT
+
 NOTE Generated by BeatCue
 
 00:00:03.240 --> 00:00:03.320
@@ -954,6 +998,19 @@ The port lives in `beatcue/domain/ports.py` and its Cuprum implementation in
 input, because Cuprum otherwise inherits it and a tool that reads stdin can
 hang until its deadline.
 
+The composition root builds one runner with the catalogue assembled from the
+catalogued `REQUIRED_PROGRAMS` declarations (`ffprobe` and `ffmpeg`) and hands
+that shared runner to each command-using adapter. Cuprum enforces each
+request's timeout natively and sends a termination request with
+`ExecutionContext.cancel_grace` before escalating to a kill; the adapter also
+rejects a missing, non-finite, or non-positive deadline before any process is
+created. Calling the synchronous runner from inside a running event loop raises
+Cuprum's running-loop error, which the adapter translates to
+`CommandRunnerContextError`; callers must run it from synchronous code or a
+worker thread.
+[ADR 0011](adrs/adr-0011-walking-skeleton-subprocess-boundary-and-media-tools-tier.md)
+records these choices.
+
 ### 16.1 Audio delivery
 
 `ffmpeg` audio may reach the application through a pipe or through a file. The
@@ -981,10 +1038,13 @@ The architecture makes testing a design constraint, not an afterthought.
 | CLI behaviour             | Use pytest-bdd scenarios for agent-native behaviours: `--json`, `--wait`, profile precedence, bounded output, and errors that enumerate valid values. |
 | Writer contracts          | Use syrupy snapshots for WebVTT, OTIO metadata summaries, BeatCue JSON, `agent-context`, and CLI error payloads.                                      |
 | External commands         | Use CmdMox to mock `ffprobe` and `ffmpeg` invocations without running real binaries.                                                                  |
+| Media-tools tier          | Use `make test-media` with real `ffprobe` and `ffmpeg`; the tier skips when absent unless `BEATCUE_REQUIRE_MEDIA_TOOLS=1`, and CI runs it strictly.   |
 | Adapter smoke tests       | Use small generated media fixtures to verify OpenCV, librosa, PySceneDetect, and writer adapters when dependencies are installed.                     |
 | Architecture boundaries   | Use Hecate through `make check-architecture` and fixture packages to reject forbidden import directions.                                              |
 
-_Table 6: Verification responsibilities._
+_Table 6: Verification responsibilities._ The media-tools tier and the
+walking-skeleton proof are recorded in
+[ADR 0011](adrs/adr-0011-walking-skeleton-subprocess-boundary-and-media-tools-tier.md).
 
 CmdMox is the subprocess test boundary because it intercepts external commands
 with Python shims and integrates with pytest.[^13] Tests must not assert
@@ -997,8 +1057,8 @@ Named invariants:
 - Cue confidence is finite and within `[0.0, 1.0]`.
 - Fused cues remain sorted and non-overlapping for the same cue kind when the
   merge tolerance applies.
-- WebVTT timestamps round to milliseconds and never move a cue start after its
-  end.
+- WebVTT timestamps round to milliseconds and every cue ends strictly after
+  its start, within the rounded media duration.
 - BeatCue JSON round-trips through the canonical schema without losing cue IDs.
 - CLI profile precedence is deterministic for every combination of profile,
   environment variable, config file, and explicit flag.
