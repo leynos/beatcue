@@ -123,6 +123,15 @@ CASES = [
 ]
 
 
+@dc.dataclass(frozen=True, slots=True)
+class RunResult:
+    """Outcome of one pytest invocation."""
+
+    returncode: int
+    summary: dict[str, int]
+    tail: str
+
+
 def _parse_summary(output: str) -> dict[str, int]:
     """Return counts from pytest's final summary line."""
     plain = ANSI_PATTERN.sub("", output)
@@ -158,9 +167,7 @@ def _command(
         )
 
 
-def _run_pytest(
-    src: pathlib.Path, workdir: pathlib.Path, test: str
-) -> dict[str, object]:
+def _run_pytest(src: pathlib.Path, workdir: pathlib.Path, test: str) -> RunResult:
     """Run one test in *workdir* with the worktree's virtualenv."""
     env_path = f"{src / '.venv' / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"
     result = _command(
@@ -173,11 +180,11 @@ def _run_pytest(
         env_path=env_path,
     )
     output = (result.stdout or "") + (result.stderr or "")
-    return {
-        "returncode": result.exit_code,
-        "summary": _parse_summary(output),
-        "tail": "\n".join(output.splitlines()[-8:]),
-    }
+    return RunResult(
+        returncode=result.exit_code,
+        summary=_parse_summary(output),
+        tail="\n".join(output.splitlines()[-8:]),
+    )
 
 
 def _copy_worktree(src: pathlib.Path, dst: pathlib.Path) -> None:
@@ -205,18 +212,13 @@ def _copy_worktree(src: pathlib.Path, dst: pathlib.Path) -> None:
         raise SystemExit(msg)
 
 
-def _control_passes(result: dict[str, object]) -> bool:
+def _control_passes(result: RunResult) -> bool:
     """Return whether an unmodified run passed exactly one test."""
-    summary = result["summary"]
-    return (
-        result["returncode"] == 0
-        and isinstance(summary, dict)
-        and summary.get("passed") == CONTROL_TEST_COUNT
-    )
+    return result.returncode == 0 and result.summary.get("passed") == CONTROL_TEST_COUNT
 
 
 def _run_case(
-    src: pathlib.Path, label: str, mutant: Mutant, control: dict[str, bool]
+    src: pathlib.Path, label: str, mutant: Mutant, *, control_passed: bool
 ) -> dict[str, object]:
     """Apply one mutant to a scratch copy and run its focused test."""
     with tempfile.TemporaryDirectory(prefix="beatcue-mut-") as scratch:
@@ -229,38 +231,40 @@ def _run_case(
             raise SystemExit(msg)
         target.write_text(content.replace(mutant.old, mutant.new, 1))
         result = _run_pytest(src, dst, mutant.test)
-    summary = result["summary"]
-    control_passed = control["passed"]
     outcome = _classify(result, control_passed=control_passed)
     return {
         "label": label,
         "mutant": mutant.name,
         "test": mutant.test,
-        "returncode": result["returncode"],
-        "summary": summary,
+        "returncode": result.returncode,
+        "summary": result.summary,
         "control_passed": control_passed,
         "detected": outcome == "detected",
         "outcome": outcome,
-        "tail": result["tail"],
+        "tail": result.tail,
     }
 
 
-def _classify(result: dict[str, object], *, control_passed: bool) -> str:
+def _classify(result: RunResult, *, control_passed: bool) -> str:
     """Classify a mutant run given whether its unmodified control passed."""
-    summary = result["summary"]
-    has_summary = isinstance(summary, dict) and bool(summary)
-    if not (control_passed and has_summary):
+    summary = result.summary
+    if not (control_passed and summary):
         return "inconclusive"
-    if result["returncode"] == 0:
+    if result.returncode == 0:
         return "not_detected"
     # A test failure is detection. A setup or teardown error is detection only
     # when pytest also reports the test itself reached execution, because a
     # collection failure would otherwise be mistaken for a noticed mutation.
     if summary.get("failed", 0) > 0:
         return "detected"
-    if summary.get("passed", 0) > 0 and summary.get("error", 0) > 0:
-        return "detected" if result["returncode"] == 1 else "inconclusive"
+    reached_execution = summary.get("passed", 0) > 0 and summary.get("error", 0) > 0
+    if reached_execution and result.returncode == 1:
+        return "detected"
     return "inconclusive"
+
+
+def _print_record(record: dict[str, object]) -> None:
+    print(json.dumps(record))
 
 
 def main(argv: list[str]) -> None:
@@ -269,24 +273,23 @@ def main(argv: list[str]) -> None:
     candidate = pathlib.Path(argv[2]).resolve()
     cases = list(starmap(Mutant, CASES))
     for label, root in (("0.2", baseline), ("0.3", candidate)):
-        controls: dict[str, dict[str, bool]] = {}
+        controls: dict[str, bool] = {}
         for test in dict.fromkeys(case.test for case in cases):
             result = _run_pytest(root, root, test)
             passed = _control_passes(result)
-            controls[test] = {"passed": passed}
-            print(
-                json.dumps({
-                    "label": label,
-                    "control": True,
-                    "test": test,
-                    "returncode": result["returncode"],
-                    "summary": result["summary"],
-                    "passed": passed,
-                })
-            )
+            controls[test] = passed
+            _print_record({
+                "label": label,
+                "control": True,
+                "test": test,
+                "returncode": result.returncode,
+                "summary": result.summary,
+                "passed": passed,
+            })
         for case in cases:
-            record = _run_case(root, label, case, controls[case.test])
-            print(json.dumps(record))
+            _print_record(
+                _run_case(root, label, case, control_passed=controls[case.test])
+            )
 
 
 if __name__ == "__main__":
