@@ -182,20 +182,24 @@ def _run_pytest(
 
 def _copy_worktree(src: pathlib.Path, dst: pathlib.Path) -> None:
     """Copy *src* to *dst* without virtualenv or cache directories."""
-    result = _command(
-        "rsync",
-        "-a",
-        "--exclude",
-        ".venv",
-        "--exclude",
-        ".git",
-        "--exclude",
-        ".pytest_cache",
-        "--exclude",
-        ".ruff_cache",
-        f"{src}/",
-        f"{dst}/",
-    )
+    try:
+        result = _command(
+            "rsync",
+            "-a",
+            "--exclude",
+            ".venv",
+            "--exclude",
+            ".git",
+            "--exclude",
+            ".pytest_cache",
+            "--exclude",
+            ".ruff_cache",
+            f"{src}/",
+            f"{dst}/",
+        )
+    except FileNotFoundError as exc:
+        msg = "rsync is required on PATH to copy the worktree"
+        raise SystemExit(msg) from exc
     if not result.ok:
         msg = f"rsync failed: {result.stderr}"
         raise SystemExit(msg)
