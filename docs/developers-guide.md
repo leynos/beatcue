@@ -619,16 +619,18 @@ decision.
   `if: github.event_name == 'pull_request'`: on a push it would race the
   publisher to write the baseline.
 - `coverage-main.yml` runs on every push to `main` and on dispatch. It measures
-  the same source with the same action and inputs. A push to `main` writes the
-  ratchet baseline every pull request compares against; a dispatch reads it
-  without advancing it. The lane then uploads the report to CodeScene in
-  explicit upload mode. A check step reports whether the secret is set by
-  evaluating `${{ secrets.CS_ACCESS_TOKEN != '' }}` into its output, and no
-  step holds the token in its `env`, because the composite upload action would
-  hand a step `env` to its nested artefact-upload and cache steps; the upload
-  step passes the secret as its `access-token` input. The check runs earlier in
-  the upload's own job, under no default shell, since a step's output is
-  readable only there. The upload's `if:` is exactly
+  the same source with the same action and inputs, after installing `ffmpeg`
+  the way `ci.yml` does so the real-process adapter tests run rather than skip
+  in the publisher lane. A push to `main` writes the ratchet baseline every
+  pull request compares against; a dispatch reads it without advancing it. The
+  lane then uploads the report to CodeScene in explicit upload mode. A check
+  step reports whether the secret is set by evaluating
+  `${{ secrets.CS_ACCESS_TOKEN != '' }}` into its output, and no step holds the
+  token in its `env`, because the composite upload action would hand a step
+  `env` to its nested artefact-upload and cache steps; the upload step passes
+  the secret as its `access-token` input. The check runs earlier in the
+  upload's own job, under no default shell, since a step's output is readable
+  only there. The upload's `if:` is exactly
   `steps.codescene-token.outputs.available == 'true'` joined by `&&` to
   `github.ref == 'refs/heads/main'` (a dispatch can name any branch, and any
   further conjunct could only narrow, defeat, or invert the upload), and the
