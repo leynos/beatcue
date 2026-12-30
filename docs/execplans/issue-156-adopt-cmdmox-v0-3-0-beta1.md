@@ -131,19 +131,20 @@ Raw data lives in `docs/validation/2026-12-30-cmd-mox-v0-3-0-beta1-adoption/`;
 analysis is in
 [the postmortem](../postmortems/cmd-mox-v0-3-0-beta1-adoption.md).
 
-- Shim latency (median, 50 samples): success 96.3 ms (0.2.0) to 153.1 ms
-  (0.3.0b1), +56.8 ms (+59.0%); error 97.0 ms to 162.3 ms, +65.3 ms (+67.3%).
-  The shared host is noisy: earlier 50-sample runs measured 95.9 ms to 146.3 ms
-  and 111.2 ms to 145.3 ms, and 92.3 ms to 144.2 ms on the error path; the
-  direction and size of the success-path regression agree with upstream #538.
-- Controller lifecycle (median, 100 samples): 3.23 ms (0.2.0) to 1.30 ms
+- Shim latency (median, 50 samples, committed run): success 107.7 ms (0.2.0)
+  to 164.1 ms (0.3.0b1), +56.5 ms (+52.4%); error 112.1 ms to 181.2 ms, +69.2
+  ms (+61.7%). The shared host is noisy: earlier 50-sample runs measured 95.9
+  ms to 146.3 ms, 96.3 ms to 153.1 ms, and 111.2 ms to 145.3 ms, and 92.3 ms to
+  144.2 ms on the error path; the direction and size of the success-path
+  regression agree with upstream #538.
+- Controller lifecycle (median, 100 samples): 3.08 ms (0.2.0) to 1.71 ms
   (0.3.0b1).
-- Lifecycle including one invocation (median, 50 samples): 625.7 ms (0.2.0) to
-  245.7 ms (0.3.0b1), because 0.2.0's teardown waits about 0.5 s after an
+- Lifecycle including one invocation (median, 50 samples): 625.15 ms (0.2.0)
+  to 241.51 ms (0.3.0b1), because 0.2.0's teardown waits about 0.5 s after an
   invocation.
-- Target-module serial wall clock (median of 3 rounds): 21.29 s to 10.62 s;
-  xdist: 7.66 s to 6.96 s. Full suite serial: 27.46 s to 16.54 s; xdist: 9.09 s
-  to 7.88 s (ranges overlap).
+- Target-module serial wall clock (median of 3 rounds): 21.52 s to 10.97 s;
+  xdist: 8.47 s to 8.07 s (ranges overlap). Full suite serial: 28.82 s to 17.38
+  s; xdist: 11.13 s to 8.86 s (ranges overlap).
 - Mutation checks: nine mutants across argv, environment, stdin, exit code,
   ffprobe arguments, ffprobe parse, ffmpeg arguments, expectation mismatch, and
   double name, with unmodified controls for each focused test. Eight fail on

@@ -244,7 +244,8 @@ def main(argv: list[str]) -> None:
             "samples_ms": _cycle_round(INVOCATION_SAMPLES),
         })
     if suite:
-        _suite_rounds(label, selected[0] if selected else None)
+        for round_number in selected:
+            _suite_rounds(label, round_number)
 
 
 if __name__ == "__main__":

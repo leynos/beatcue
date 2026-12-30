@@ -20,18 +20,29 @@ import json
 import os
 import pathlib
 import re
-import shutil
-import subprocess  # ruff: ignore[suspicious-subprocess-import] - fixed argv only, no shell
 import sys
 import tempfile
 from itertools import starmap
+
+from cuprum import (
+    CapturedResult,
+    ExecutionContext,
+    Program,
+    ProgramCatalogue,
+    StdinInput,
+    scoped,
+    sh,
+)
 
 ANSI_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
 SUMMARY_PATTERN = re.compile(
     r"(\d+) (passed|failed|error|errors|skipped|xfailed|xpassed)"
 )
-EXPECTED_TEST_OUTCOME_KEYS = ("failed", "error")
 CONTROL_TEST_COUNT = 1
+COMMAND_TIMEOUT = 300.0
+COMMAND_CATALOGUE = ProgramCatalogue.from_programs(
+    Program("rsync"), Program("python"), name="validation"
+)
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -129,24 +140,41 @@ def _parse_summary(output: str) -> dict[str, int]:
     return counts
 
 
+def _command(
+    program: str,
+    *argv: str,
+    cwd: pathlib.Path | None = None,
+    env_path: str | None = None,
+) -> CapturedResult:
+    """Build a catalogued command under an optional working directory and PATH."""
+    env = {"PATH": env_path} if env_path is not None else None
+    context = ExecutionContext(cwd=cwd, env=env)
+    with scoped(catalogue=COMMAND_CATALOGUE):
+        command = sh.make(Program(program), catalogue=COMMAND_CATALOGUE)(*argv)
+        return command.run_sync(
+            timeout=COMMAND_TIMEOUT,
+            context=context,
+            stdin=StdinInput(text=""),
+        )
+
+
 def _run_pytest(
     src: pathlib.Path, workdir: pathlib.Path, test: str
 ) -> dict[str, object]:
     """Run one test in *workdir* with the worktree's virtualenv."""
-    env = os.environ.copy()
-    env["PATH"] = f"{src / '.venv' / 'bin'}{os.pathsep}{env.get('PATH', '')}"
-    done = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
-        [str(src / ".venv" / "bin" / "python"), "-m", "pytest", "-q", test],
+    env_path = f"{src / '.venv' / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}"
+    result = _command(
+        "python",
+        "-m",
+        "pytest",
+        "-q",
+        test,
         cwd=workdir,
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=300,
-        check=False,
+        env_path=env_path,
     )
-    output = done.stdout + done.stderr
+    output = (result.stdout or "") + (result.stderr or "")
     return {
-        "returncode": done.returncode,
+        "returncode": result.exit_code,
         "summary": _parse_summary(output),
         "tail": "\n".join(output.splitlines()[-8:]),
     }
@@ -154,27 +182,23 @@ def _run_pytest(
 
 def _copy_worktree(src: pathlib.Path, dst: pathlib.Path) -> None:
     """Copy *src* to *dst* without virtualenv or cache directories."""
-    rsync = shutil.which("rsync")
-    if rsync is None:
-        msg = "rsync is required"
-        raise SystemExit(msg)
-    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
-        [
-            rsync,
-            "-a",
-            "--exclude",
-            ".venv",
-            "--exclude",
-            ".git",
-            "--exclude",
-            ".pytest_cache",
-            "--exclude",
-            ".ruff_cache",
-            f"{src}/",
-            f"{dst}/",
-        ],
-        check=True,
+    result = _command(
+        "rsync",
+        "-a",
+        "--exclude",
+        ".venv",
+        "--exclude",
+        ".git",
+        "--exclude",
+        ".pytest_cache",
+        "--exclude",
+        ".ruff_cache",
+        f"{src}/",
+        f"{dst}/",
     )
+    if not result.ok:
+        msg = f"rsync failed: {result.stderr}"
+        raise SystemExit(msg)
 
 
 def _control_passes(result: dict[str, object]) -> bool:
@@ -202,27 +226,37 @@ def _run_case(
         target.write_text(content.replace(mutant.old, mutant.new, 1))
         result = _run_pytest(src, dst, mutant.test)
     summary = result["summary"]
-    detected = (
-        result["returncode"] != 0
-        and isinstance(summary, dict)
-        and any(summary.get(key, 0) > 0 for key in EXPECTED_TEST_OUTCOME_KEYS)
-    )
-    outcome = (
-        "inconclusive"
-        if not control["passed"]
-        else ("detected" if detected else "not_detected")
-    )
+    control_passed = control["passed"]
+    outcome = _classify(result, control_passed=control_passed)
     return {
         "label": label,
         "mutant": mutant.name,
         "test": mutant.test,
         "returncode": result["returncode"],
         "summary": summary,
-        "control_passed": control["passed"],
+        "control_passed": control_passed,
         "detected": outcome == "detected",
         "outcome": outcome,
         "tail": result["tail"],
     }
+
+
+def _classify(result: dict[str, object], *, control_passed: bool) -> str:
+    """Classify a mutant run given whether its unmodified control passed."""
+    summary = result["summary"]
+    has_summary = isinstance(summary, dict) and bool(summary)
+    if not (control_passed and has_summary):
+        return "inconclusive"
+    if result["returncode"] == 0:
+        return "not_detected"
+    # A test failure is detection. A setup or teardown error is detection only
+    # when pytest also reports the test itself reached execution, because a
+    # collection failure would otherwise be mistaken for a noticed mutation.
+    if summary.get("failed", 0) > 0:
+        return "detected"
+    if summary.get("passed", 0) > 0 and summary.get("error", 0) > 0:
+        return "detected" if result["returncode"] == 1 else "inconclusive"
+    return "inconclusive"
 
 
 def main(argv: list[str]) -> None:
