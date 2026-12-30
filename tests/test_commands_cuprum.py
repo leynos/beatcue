@@ -32,7 +32,6 @@ from beatcue.domain.ports import CommandRequest
 if typ.TYPE_CHECKING:
     from cmd_mox import CmdMox
 
-pytest_plugins = ["cmd_mox.pytest_plugin"]
 
 TIMEOUT = 10.0
 

@@ -12,6 +12,7 @@ import pathlib
 import typing as typ
 
 import pytest
+from cmd_mox import Regex
 
 from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
 from beatcue.adapters.outbound.media_ffmpeg_audio import (
@@ -24,12 +25,9 @@ from beatcue.domain.command_errors import ExecutableNotFoundError
 from beatcue.domain.media_errors import MediaFailure
 
 if typ.TYPE_CHECKING:
-    from cmd_mox import CmdMox
-    from cmd_mox.ipc import Invocation
+    from cmd_mox import CmdMox, Invocation
 
     from beatcue.domain.ports import CommandRunner
-
-pytest_plugins = ["cmd_mox.pytest_plugin"]
 
 
 def _extractor(runner: CuprumCommandRunner | None = None) -> FfmpegAudioExtractor:
@@ -54,20 +52,20 @@ def test_extract_to_file_writes_atomically_to_a_temporary_path(
         return ("", "", 0)
 
     cmd_mox.mock("ffmpeg").with_matching_args(
-        *([lambda a: a == "-nostdin"]),
-        *([lambda a: a == "-v"]),
-        *([lambda a: a == "error"]),
-        *([lambda a: a == "-n"]),
-        *([lambda a: a == "-i"]),
-        *([lambda a: a == str(source)]),
-        *([lambda a: a == "-vn"]),
-        *([lambda a: a == "-ac"]),
-        *([lambda a: a == str(TARGET_CHANNELS)]),
-        *([lambda a: a == "-ar"]),
-        *([lambda a: a == str(TARGET_SAMPLE_RATE_HZ)]),
-        *([lambda a: a == "-f"]),
-        *([lambda a: a == "wav"]),
-        lambda a: a.endswith(".wav"),
+        "-nostdin",
+        "-v",
+        "error",
+        "-n",
+        "-i",
+        str(source),
+        "-vn",
+        "-ac",
+        str(TARGET_CHANNELS),
+        "-ar",
+        str(TARGET_SAMPLE_RATE_HZ),
+        "-f",
+        "wav",
+        Regex(r"\.wav$"),
     ).runs(_write_temporary)
 
     extraction = _extractor().extract_to_file(source, destination)

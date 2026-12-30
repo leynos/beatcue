@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+pytest_plugins = ("cmd_mox.pytest_plugin",)
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 FFPROBE = shutil.which("ffprobe")
