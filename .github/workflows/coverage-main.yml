@@ -56,6 +56,16 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
+      - name: Install media tools
+        # The real-process adapter tests run the real `ffprobe` and `ffmpeg`
+        # and skip themselves when either is absent; the explicit availability
+        # guard fails instead, because a silent skip would hide the loss of
+        # operating-system coverage from the publisher's ratchet baseline.
+        # Ubuntu runners do not ship them by default.
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ffmpeg
+
       - name: Test and Measure Coverage
         # The same action, inputs and default baseline files as the
         # pull-request lane, so the figure written here is the figure a pull
