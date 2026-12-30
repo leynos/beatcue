@@ -161,7 +161,7 @@ wording ambiguity.
   raw interleaved results for 0.2.0 and 0.3.0b1.
 - Mutation checks ran nine deliberate defects against both versions; every
   previously detected defect still fails the upgraded suite. The results are
-  summarised in the [postmortem](postmortems/cmd-mox-v0-3-0-beta1-adoption.md).
+  summarized in the [postmortem](postmortems/cmd-mox-v0-3-0-beta1-adoption.md).
 - See the [postmortem](postmortems/cmd-mox-v0-3-0-beta1-adoption.md) for the
   performance analysis, documentation assessment, API findings, and upstream
   recommendations.

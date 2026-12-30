@@ -16,11 +16,11 @@ found to prove less than its name claimed, and mutation testing led to a
 stronger assertion.
 
 Performance moved in two directions. The 0.3 shim startup is slower per
-invocation (median 111.2 ms to 145.3 ms on this host, agreeing with upstream
+invocation (median 96.3 ms to 153.1 ms on this host, agreeing with upstream
 issue [#538](https://github.com/leynos/cmd-mox/issues/538)), but 0.2.0 paid
-about 0.5 s of silent teardown per CmdMox test, so the three CmdMox modules run
-roughly twice as fast serially (21.24 s to 10.12 s) and the full suite fell
-from 27.98 s to 16.51 s; under xdist the difference is small. CmdMox expressed
+about 0.5 s of silent teardown after an invocation, so the three CmdMox modules
+run roughly twice as fast serially (21.29 s to 10.62 s) and the full suite fell
+from 27.46 s to 16.54 s; under xdist the difference is small. CmdMox expressed
 every BeatCue requirement without a workaround; the one gap (no working
 directory on `Invocation`) is covered by an independent real-process test and
 tracked upstream.
@@ -145,11 +145,11 @@ validation
 [README](../validation/2026-12-30-cmd-mox-v0-3-0-beta1-adoption/README.md)
 lists fields and conventions.
 
-The shared host is noisy. Across earlier runs of the same harness on the same
-day the success-path shim median for 0.2.0 ranged from 93.6 ms to 111.2 ms and
-for 0.3.0b1 from 141.4 ms to 146.3 ms; the direction of the change was stable.
-The values below are from the committed run; differences smaller than the
-observed spread should not be read as significant.
+The shared host is noisy. Across runs of the same harness on the same day the
+success-path shim median for 0.2.0 ranged from 93.6 ms to 111.2 ms and for
+0.3.0b1 from 141.4 ms to 153.1 ms; the direction of the change was stable. The
+values below are from the committed run; differences smaller than the observed
+spread should not be read as significant.
 
 ### Results
 
@@ -158,37 +158,39 @@ Per-sample timings in milliseconds from the committed run
 
 | Workload                                | Samples | 0.2.0 median (mean) | 0.3.0b1 median (mean) | Change              |
 | --------------------------------------- | ------- | ------------------- | --------------------- | ------------------- |
-| Controller lifecycle, no invocation     | 100     | 3.14 (3.06)         | 1.45 (1.59)           | −1.69 ms            |
-| Successful stub-shim invocation         | 50      | 111.20 (116.42)     | 145.27 (145.92)       | +34.07 ms (+30.6%)  |
-| Error-path stub-shim invocation         | 50      | 100.88 (103.78)     | 149.53 (150.34)       | +48.65 ms (+48.2%)  |
-| Full lifecycle including one invocation | 50      | 624.80 (625.95)     | 240.02 (246.53)       | −384.78 ms (−61.6%) |
+| Controller lifecycle, no invocation     | 100     | 3.23 (2.87)         | 1.30 (1.50)           | −1.93 ms            |
+| Successful stub-shim invocation         | 50      | 96.31 (97.61)       | 153.11 (159.11)       | +56.80 ms (+59.0%)  |
+| Error-path stub-shim invocation         | 50      | 97.04 (104.34)      | 162.34 (166.08)       | +65.30 ms (+67.3%)  |
+| Full lifecycle including one invocation | 50      | 625.68 (624.08)     | 245.66 (249.13)       | −380.02 ms (−60.7%) |
 
-The no-invocation lifecycle in 0.2.0 is bimodal because an empty CmdMox test
-still pays its silent teardown wait; 0.3.0b1 is consistently around 1.5 ms.
+The no-invocation lifecycle is milliseconds on both versions (0.2.0 is noisier
+at this scale); the approximately 0.5 s cost appears only in the lifecycle that
+includes an invocation and in pytest teardown.
 
 Suite wall-clock seconds (`suite.jsonl`, three alternating rounds, ranges in
 parentheses):
 
 | Workload                        | 0.2.0 median (range) | 0.3.0b1 median (range) | Change |
 | ------------------------------- | -------------------- | ---------------------- | ------ |
-| Three CmdMox modules, serial    | 21.24 (20.73–22.28)  | 10.12 (9.41–10.92)     | −52.4% |
-| Three CmdMox modules, `-n auto` | 7.51 (7.37–8.03)     | 6.57 (6.46–6.87)       | −12.5% |
-| Full suite, serial              | 27.98 (25.35–30.51)  | 16.51 (14.80–17.59)    | −41.0% |
-| Full suite, `-n auto`           | 7.85 (7.52–8.41)     | 7.49 (7.39–9.23)       | noise  |
+| Three CmdMox modules, serial    | 21.29 (21.15–21.73)  | 10.62 (10.56–10.73)    | −50.1% |
+| Three CmdMox modules, `-n auto` | 7.66 (6.79–8.20)     | 6.96 (6.70–7.32)       | −9.1%  |
+| Full suite, serial              | 27.46 (26.67–28.05)  | 16.54 (14.78–17.71)    | −39.8% |
+| Full suite, `-n auto`           | 9.09 (7.46–9.12)     | 7.88 (6.82–9.15)       | noise  |
 
 Per-test durations explain the serial difference. In a separate
 `pytest --durations=0` run, 27 CmdMox tests in 0.2.0 each spent about 0.48 s in
 teardown (roughly 13 s total), while the same tests in 0.3.0b1 spent about 0.08
 s each (about 2 s). In 0.2.0, `IPCServer._create_backend()` sets
-`server.timeout` but calls `serve_forever()` without a poll interval, so
-`shutdown()` waits for Python's default 0.5 s `poll_interval`; 0.3.0b1 passes
-`self.accept_timeout` explicitly. The per-invocation cost is the `#538` shim
-startup regression; the teardown saving outweighs it for suites with many
-short-lived CmdMox tests such as BeatCue's.
+`server.timeout` but calls `serve_forever()` without a poll interval, whereas
+0.3.0b1 passes `self.accept_timeout` explicitly; the exact trigger is not
+isolated, because an empty lifecycle does not show the wait, but the
+invocation-cycle and pytest teardown measurements agree on the cost. The
+per-invocation cost is the #538 shim startup regression; the teardown saving
+outweighs it for suites with many short-lived CmdMox tests such as BeatCue's.
 
 Peak child RSS from `suite.jsonl` is a cumulative `RUSAGE_CHILDREN` high-water
 mark, not per-version memory; it ranged from about 80 MiB for the target
-modules to about 107 MiB for the full suite on both versions and is not
+modules to about 108 MiB for the full suite on both versions and is not
 attributable to CmdMox.
 
 ### Flake rate and limitations
@@ -308,6 +310,7 @@ cmd_mox.mock("ffmpeg").with_matching_args(
 
 Mutation checks
 (`docs/validation/2026-12-30-cmd-mox-v0-3-0-beta1-adoption/mutation-checks.jsonl`)
+ran each selected test unmodified as a control (all controls passed) and
 applied nine deliberate defects to scratch copies of both worktrees:
 
 | Mutant                        | Defect                                           | 0.2.0 baseline   | 0.3.0b1 upgraded |
@@ -381,8 +384,8 @@ than duplicated.
 ### 1. Defect: shim startup is ~30–60% slower in 0.3.0b1 ([#538])
 
 - **Observed problem:** success-path stub-shim invocation median rose from
-  111.2 ms to 145.3 ms on this host; an earlier run measured 95.9 ms to 146.3
-  ms. The error path rose from 100.9 ms to 149.5 ms.
+  96.3 ms to 153.1 ms on this host; earlier runs measured 95.9 ms to 146.3 ms
+  and 111.2 ms to 145.3 ms. The error path rose from 97.0 ms to 162.3 ms.
 - **Affected boundary:** shim startup and import graph (`cmd_mox/shim.py`,
   `cmd_mox/__init__.py`).
 - **Minimal reproduction:** the `shim_ms` workload in

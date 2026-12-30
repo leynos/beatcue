@@ -679,7 +679,7 @@ cmd_mox.mock("ffmpeg").with_matching_args(
 
 When a test must run the explicit phases, mark it
 `@pytest.mark.cmd_mox(auto_lifecycle=False)` and call `cmd_mox.replay()` and
-`cmd_mox.verify()` yourself.
+`cmd_mox.verify()` explicitly.
 
 ### Spies and passthrough capture (turn real calls into fixtures)
 

@@ -1,8 +1,11 @@
 """Run deliberate defects against the baseline and upgraded suites.
 
-Each mutant changes one line in a scratch copy of a worktree and runs one
-focused test. A non-zero exit status records that CmdMox (or the test's own
-assertions) detected the defect. The script emits one JSON line per case.
+Each worktree first runs every selected test unmodified as a control. Each
+mutant then changes one line in a scratch copy of the worktree and runs the
+same focused test. A test that fails during execution or verification while
+the control passed records `detected: true`; a collection or setup error, or a
+control failure, is recorded as `inconclusive`. The script emits one JSON line
+per control and per case.
 
 Usage::
 
@@ -16,11 +19,19 @@ import dataclasses as dc
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] - fixed argv only, no shell
 import sys
 import tempfile
 from itertools import starmap
+
+ANSI_PATTERN = re.compile(r"\x1b\[[0-9;]*m")
+SUMMARY_PATTERN = re.compile(
+    r"(\d+) (passed|failed|error|errors|skipped|xfailed|xpassed)"
+)
+EXPECTED_TEST_OUTCOME_KEYS = ("failed", "error")
+CONTROL_TEST_COUNT = 1
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -101,67 +112,142 @@ CASES = [
 ]
 
 
-def _run_case(src: pathlib.Path, label: str, mutant: Mutant) -> dict[str, object]:
-    """Apply one mutant to a scratch copy and run one test."""
+def _parse_summary(output: str) -> dict[str, int]:
+    """Return counts from pytest's final summary line."""
+    plain = ANSI_PATTERN.sub("", output)
+    summary_lines = [
+        line
+        for line in plain.splitlines()
+        if SUMMARY_PATTERN.search(line) and " in " in line
+    ]
+    if not summary_lines:
+        return {}
+    counts: dict[str, int] = {}
+    for count, kind in SUMMARY_PATTERN.findall(summary_lines[-1]):
+        key = "error" if kind == "errors" else kind
+        counts[key] = counts.get(key, 0) + int(count)
+    return counts
+
+
+def _run_pytest(
+    src: pathlib.Path, workdir: pathlib.Path, test: str
+) -> dict[str, object]:
+    """Run one test in *workdir* with the worktree's virtualenv."""
+    env = os.environ.copy()
+    env["PATH"] = f"{src / '.venv' / 'bin'}{os.pathsep}{env.get('PATH', '')}"
+    done = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
+        [str(src / ".venv" / "bin" / "python"), "-m", "pytest", "-q", test],
+        cwd=workdir,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=300,
+        check=False,
+    )
+    output = done.stdout + done.stderr
+    return {
+        "returncode": done.returncode,
+        "summary": _parse_summary(output),
+        "tail": "\n".join(output.splitlines()[-8:]),
+    }
+
+
+def _copy_worktree(src: pathlib.Path, dst: pathlib.Path) -> None:
+    """Copy *src* to *dst* without virtualenv or cache directories."""
     rsync = shutil.which("rsync")
     if rsync is None:
         msg = "rsync is required"
         raise SystemExit(msg)
+    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
+        [
+            rsync,
+            "-a",
+            "--exclude",
+            ".venv",
+            "--exclude",
+            ".git",
+            "--exclude",
+            ".pytest_cache",
+            "--exclude",
+            ".ruff_cache",
+            f"{src}/",
+            f"{dst}/",
+        ],
+        check=True,
+    )
+
+
+def _control_passes(result: dict[str, object]) -> bool:
+    """Return whether an unmodified run passed exactly one test."""
+    summary = result["summary"]
+    return (
+        result["returncode"] == 0
+        and isinstance(summary, dict)
+        and summary.get("passed") == CONTROL_TEST_COUNT
+    )
+
+
+def _run_case(
+    src: pathlib.Path, label: str, mutant: Mutant, control: dict[str, object]
+) -> dict[str, object]:
+    """Apply one mutant to a scratch copy and run its focused test."""
     with tempfile.TemporaryDirectory(prefix="beatcue-mut-") as scratch:
         dst = pathlib.Path(scratch)
-        subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
-            [
-                rsync,
-                "-a",
-                "--exclude",
-                ".venv",
-                "--exclude",
-                ".git",
-                "--exclude",
-                ".pytest_cache",
-                "--exclude",
-                ".ruff_cache",
-                f"{src}/",
-                f"{dst}/",
-            ],
-            check=True,
-        )
+        _copy_worktree(src, dst)
         target = dst / mutant.path
         content = target.read_text()
         if mutant.old not in content:
             msg = f"mutant {mutant.name} does not apply to {mutant.path}"
             raise SystemExit(msg)
         target.write_text(content.replace(mutant.old, mutant.new, 1))
-        env = os.environ.copy()
-        env["PATH"] = f"{src / '.venv' / 'bin'}{os.pathsep}{env.get('PATH', '')}"
-        done = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv
-            [str(src / ".venv" / "bin" / "python"), "-m", "pytest", "-q", mutant.test],
-            cwd=dst,
-            capture_output=True,
-            text=True,
-            env=env,
-            timeout=300,
-            check=False,
-        )
-        output = (done.stdout + done.stderr).splitlines()
-        return {
-            "label": label,
-            "mutant": mutant.name,
-            "test": mutant.test,
-            "returncode": done.returncode,
-            "detected": done.returncode != 0,
-            "tail": "\n".join(output[-8:]),
-        }
+        result = _run_pytest(src, dst, mutant.test)
+    summary = result["summary"]
+    detected = (
+        result["returncode"] != 0
+        and isinstance(summary, dict)
+        and any(summary.get(key, 0) > 0 for key in EXPECTED_TEST_OUTCOME_KEYS)
+    )
+    outcome = (
+        "inconclusive"
+        if not control["passed"]
+        else ("detected" if detected else "not_detected")
+    )
+    return {
+        "label": label,
+        "mutant": mutant.name,
+        "test": mutant.test,
+        "returncode": result["returncode"],
+        "summary": summary,
+        "control_passed": control["passed"],
+        "detected": outcome == "detected",
+        "outcome": outcome,
+        "tail": result["tail"],
+    }
 
 
 def main(argv: list[str]) -> None:
-    """Run every mutant against both worktrees."""
+    """Run the unmodified controls, then every mutant against both worktrees."""
     baseline = pathlib.Path(argv[1]).resolve()
     candidate = pathlib.Path(argv[2]).resolve()
     cases = list(starmap(Mutant, CASES))
     for label, root in (("0.2", baseline), ("0.3", candidate)):
+        controls: dict[str, dict[str, object]] = {}
+        for test in dict.fromkeys(case.test for case in cases):
+            result = _run_pytest(root, root, test)
+            passed = _control_passes(result)
+            controls[test] = {"passed": passed}
+            print(
+                json.dumps({
+                    "label": label,
+                    "control": True,
+                    "test": test,
+                    "returncode": result["returncode"],
+                    "summary": result["summary"],
+                    "passed": passed,
+                })
+            )
         for case in cases:
-            record = _run_case(root, label, case)
+            record = _run_case(root, label, case, controls[case.test])
             print(json.dumps(record))
 
 

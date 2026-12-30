@@ -45,6 +45,9 @@ produced, without discarding outliers.
 
 ## Reproducing
 
+Run these commands from this validation directory; the harness switches to each
+worktree root for the benchmark and suite runs.
+
 ```sh
 here="$PWD"
 for round in 1 2 3 4 5; do
@@ -55,11 +58,12 @@ for round in 1 2 3 4 5; do
   done
 done
 PATH=/path/to/candidate/.venv/bin:$PATH /path/to/candidate/.venv/bin/python \
-  mutation_checks.py /path/to/baseline /path/to/candidate > mutation-checks.jsonl
+  "$here/mutation_checks.py" /path/to/baseline /path/to/candidate > mutation-checks.jsonl
 ```
 
-`bench_cmdmox.py` accepts an optional round number so one round can be appended
-at a time, and `--suite` for suite timing. Run it from the worktree root.
+`bench_cmdmox.py` accepts optional label, round-count and single-round
+positional arguments, and `--suite` for suite timing. Run it with the relevant
+worktree's interpreter and working directory.
 
 ## Conventions
 
