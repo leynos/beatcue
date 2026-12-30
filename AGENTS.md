@@ -196,8 +196,19 @@ Additional docs:
   betas.
 - [Cuprum command runner adoption](docs/cuprum-adoption.md) - Provenance for
   the vendored guides and the tag and digest verification.
+- [CmdMox users' guide](docs/cmd-mox-users-guide.md) - Vendored upstream API
+  reference for the pinned `cmd-mox==0.3.0b1` release.
+- [CmdMox 0.3.0 migration guide](docs/cmd-mox-v0-3-0-migration-guide.md) -
+  Vendored upstream changes between CmdMox 0.2.0 and 0.3.0.
+- [CmdMox adoption record](docs/cmd-mox-adoption.md) - Provenance for the
+  vendored guides, the CmdMox usage inventory, and the migration assessment.
+- [CmdMox adoption postmortem](docs/postmortems/cmd-mox-v0-3-0-beta1-adoption.md)
+  - Performance, documentation, and API findings with upstream links.
 - Before adding or updating helper scripts, read the scripting standards guide
   and follow its `Cyclopts`, `cuprum`, `pathlib`, and `cmd-mox` conventions.
+- Command-mocking tests use only the public `cmd_mox` package and the single
+  pytest plugin registration in `tests/conftest.py`; see the
+  [developers' guide](docs/developers-guide.md) CmdMox conventions.
 
 ## Key takeaway
 

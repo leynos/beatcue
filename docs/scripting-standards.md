@@ -53,7 +53,7 @@ as a default.
 #!/usr/bin/env -S uv run python
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["cuprum==0.2.0b3", "cmd-mox"]
+# dependencies = ["cuprum==0.2.0b3", "cmd-mox==0.3.0b1"]
 # ///
 
 from __future__ import annotations
@@ -90,7 +90,7 @@ Employ Cyclopts when a script requires parameters, particularly under CI with
 #!/usr/bin/env -S uv run python
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["cyclopts>=2.9", "cuprum==0.2.0b3", "cmd-mox"]
+# dependencies = ["cyclopts>=2.9", "cuprum==0.2.0b3", "cmd-mox==0.3.0b1"]
 # ///
 
 from __future__ import annotations
@@ -499,7 +499,7 @@ except FileNotFoundError:
 #!/usr/bin/env -S uv run python
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["cyclopts>=2.9", "cuprum==0.2.0b3", "cmd-mox"]
+# dependencies = ["cyclopts>=2.9", "cuprum==0.2.0b3", "cmd-mox==0.3.0b1"]
 # ///
 
 from __future__ import annotations
@@ -599,14 +599,21 @@ def test_patch_python_dependency(mocker):
 
 ### Mocking external executables with cmd-mox (record → replay → verify)
 
-Enable the plugin in `conftest.py`:
+Pin the published CmdMox prerelease explicitly (`cmd-mox==0.3.0b1`) and read
+its vendored [users' guide](cmd-mox-users-guide.md) and
+[0.3.0 migration guide](cmd-mox-v0-3-0-migration-guide.md). Import only from
+the public `cmd_mox` package: `from cmd_mox import CmdMox, Invocation, Regex`.
+
+Enable the plugin once in `conftest.py`:
 
 ```python
 pytest_plugins = ("cmd_mox.pytest_plugin",)
 ```
 
+The `cmd_mox` fixture replays automatically before the test body and verifies
+during teardown, so tests declare doubles and drive the code under test:
+
 ```python
-import pytest
 from cuprum import (
     ExecutionContext,
     Program,
@@ -620,13 +627,11 @@ GIT = Program("git")
 CATALOGUE = ProgramCatalogue.from_programs(GIT, name="git-tests")
 
 
-@pytest.mark.cmd_mox(auto_lifecycle=False)
 def test_git_tag_happy_path(cmd_mox, tmp_path):
     # Mock external command behaviour
     cmd_mox.mock("git").with_args("tag", "v1.2.3").returns(exit_code=0)
 
     # Run the code under test while shims are active
-    cmd_mox.replay()
     with scoped(catalogue=CATALOGUE):
         # Always supply stdin: with no source Cuprum inherits the test
         # process's input, and a CmdMox shim reading stdin would block until
@@ -635,24 +640,17 @@ def test_git_tag_happy_path(cmd_mox, tmp_path):
             context=ExecutionContext(cwd=tmp_path),
             stdin=StdinInput(text=""),
         )
-    cmd_mox.verify()
     assert result.ok
 
 
-@pytest.mark.cmd_mox(auto_lifecycle=False)
 def test_git_tag_failure_surface_error(cmd_mox, tmp_path):
     cmd_mox.mock("git").with_args("tag", "v1.2.3").returns(exit_code=1, stderr="denied")
 
-    cmd_mox.replay()
     with scoped(catalogue=CATALOGUE):
-        # Always supply stdin: with no source Cuprum inherits the test
-        # process's input, and a CmdMox shim reading stdin would block until
-        # the deadline instead of reporting its invocation.
         result = sh.make(GIT)("tag", "v1.2.3").run_sync(
             context=ExecutionContext(cwd=tmp_path),
             stdin=StdinInput(text=""),
         )
-    cmd_mox.verify()
 
     # A non-zero exit is a result, not an exception.
     assert not result.ok
@@ -660,31 +658,66 @@ def test_git_tag_failure_surface_error(cmd_mox, tmp_path):
     assert "denied" in result.stderr
 ```
 
+For arguments that vary per call, use `with_matching_args()` with literal
+strings and the documented comparators rather than lambdas:
+
+```python
+from cmd_mox import Regex
+
+cmd_mox.mock("ffmpeg").with_matching_args(
+    "-nostdin",
+    "-v",
+    "error",
+    "-n",
+    "-i",
+    str(source),
+    "-f",
+    "wav",
+    Regex(r"\.wav$"),
+).runs(write_temporary)
+```
+
+When a test must run the explicit phases, mark it
+`@pytest.mark.cmd_mox(auto_lifecycle=False)` and call `cmd_mox.replay()` and
+`cmd_mox.verify()` yourself.
+
 ### Spies and passthrough capture (turn real calls into fixtures)
 
 ```python
-import pytest
-from cuprum import ExecutionContext, Program, ProgramCatalogue, scoped, sh
+from cuprum import ExecutionContext, Program, ProgramCatalogue, StdinInput, scoped, sh
 
 ECHO = Program("echo")
 CATALOGUE = ProgramCatalogue.from_programs(ECHO, name="echo-tests")
 
 
-@pytest.mark.cmd_mox(auto_lifecycle=False)
 def test_spy_and_record(cmd_mox, tmp_path):
     # Spy records actual usage; passthrough runs the real command
     spy = cmd_mox.spy("echo").passthrough()
 
-    cmd_mox.replay()
     with scoped(catalogue=CATALOGUE):
-        sh.make(ECHO)("hello world").run_sync(context=ExecutionContext(cwd=tmp_path))
-    cmd_mox.verify()
+        sh.make(ECHO)("hello world").run_sync(
+            context=ExecutionContext(cwd=tmp_path),
+            stdin=StdinInput(text=""),
+        )
 
     # Inspect what happened
     spy.assert_called()
     assert spy.call_count == 1
     assert spy.invocations[0].args == ["hello world"]
 ```
+
+CmdMox gotchas worth remembering:
+
+- `with_env()` injects variables into the double and rejects conflicting
+  caller values; it does not assert that the caller supplied them. To observe
+  what the child received, assert on `cmd_mox.journal[...].env`.
+- `Invocation` does not record the working directory; assert the adapter's
+  recorded `cwd` and verify the real child separately.
+- A shim's shebang runs `python3` found through `PATH`; put the virtualenv's
+  `bin` first on `PATH` (as `make test` does) so a system Python 3.12 does not
+  shadow a stdlib module (upstream issues #425 and #535).
+- Do not import from `cmd_mox.controller`, `cmd_mox.command_runner`,
+  `cmd_mox.expectations`, or `cmd_mox.ipc.server`.
 
 ## Operational guidelines
 
@@ -770,7 +803,9 @@ and test both failed child results and exceptions that prevent completion.
   `exit_code`. A non-zero exit does not raise. Launch failures, policy errors,
   and deadlines can still raise.
 - Production code should present friendly error messages; tests may assert raw
-  behaviours (non‑zero exits, stderr contents) via `cmd-mox`.
+  behaviours (non‑zero exits, stderr contents) via `cmd-mox`. See the
+  [CmdMox adoption record](cmd-mox-adoption.md) for the repository's usage
+  inventory and deliberately unmocked execution sites.
 - On Windows, newline‑separated lists are recommended for `list[Path]` to
   sidestep `;`/`:` semantics.
 - Cuprum's catalogue must include every program a script uses; building a
