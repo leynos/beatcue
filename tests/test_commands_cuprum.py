@@ -63,18 +63,22 @@ def test_run_verifies_the_exact_argument_vector(cmd_mox: CmdMox) -> None:
 
 
 def test_run_records_environment_keys_without_values(cmd_mox: CmdMox) -> None:
-    """The recorded overlay names keys only, never the secret values."""
-    cmd_mox.mock("ffprobe").with_env({"BEATCUE_TOKEN": "s3cret"}).returns(stdout="ok")
+    """The overlay reaches the child, while the outcome names keys only."""
+    cmd_mox.mock("ffprobe").returns(stdout="ok")
+    overlay = {"BEATCUE_TOKEN": "s3cret"}
 
     outcome = _runner().run(
         CommandRequest(
             "ffprobe",
             ("-v", "error"),
             TIMEOUT,
-            environment={"BEATCUE_TOKEN": "s3cret"},
+            environment=overlay,
         )
     )
 
+    # CmdMox's `with_env()` injects a variable rather than observing what the
+    # caller passed, so the shim-captured environment is the witness here.
+    assert cmd_mox.journal[0].env["BEATCUE_TOKEN"] == overlay["BEATCUE_TOKEN"]
     assert outcome.environment_keys == ("BEATCUE_TOKEN",)
     assert "s3cret" not in repr(outcome)
 
