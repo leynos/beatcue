@@ -216,7 +216,7 @@ def _control_passes(result: dict[str, object]) -> bool:
 
 
 def _run_case(
-    src: pathlib.Path, label: str, mutant: Mutant, control: dict[str, object]
+    src: pathlib.Path, label: str, mutant: Mutant, control: dict[str, bool]
 ) -> dict[str, object]:
     """Apply one mutant to a scratch copy and run its focused test."""
     with tempfile.TemporaryDirectory(prefix="beatcue-mut-") as scratch:
@@ -269,7 +269,7 @@ def main(argv: list[str]) -> None:
     candidate = pathlib.Path(argv[2]).resolve()
     cases = list(starmap(Mutant, CASES))
     for label, root in (("0.2", baseline), ("0.3", candidate)):
-        controls: dict[str, dict[str, object]] = {}
+        controls: dict[str, dict[str, bool]] = {}
         for test in dict.fromkeys(case.test for case in cases):
             result = _run_pytest(root, root, test)
             passed = _control_passes(result)
