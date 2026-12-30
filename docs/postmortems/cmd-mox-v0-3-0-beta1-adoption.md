@@ -343,13 +343,15 @@ small:
 
 | Area                             | Added | Removed |
 | -------------------------------- | ----- | ------- |
-| CmdMox tests and conftest        | 27    | 21      |
-| `pyproject.toml` and wiring test | 11    | 4       |
+| CmdMox tests and conftest        | 40    | 26      |
+| `pyproject.toml` and wiring test | 10    | 3       |
 | Production package (`beatcue/`)  | 0     | 0       |
 
-Test-support code fell slightly: the three per-module `pytest_plugins` lines
-and the verbose lambda vector were removed; the environment test gained a
-journal assertion. No local wrapper, monkeypatch of `cmd_mox`, or private-API
+The CmdMox tests grew by 14 net lines: the three per-module `pytest_plugins`
+lines and the verbose lambda vector were removed, while the environment test
+gained a journal assertion and its parent-variable isolation, and the
+real-tools skip marker moved from the module to the individual tests so the CI
+guard still runs. No local wrapper, monkeypatch of `cmd_mox`, or private-API
 import exists; no duplicated mechanism was introduced. The Hecate
 infrastructure prefix `cmd_mox` remains, as does the architecture fixture that
 imports `cmd_mox` to trigger the boundary rule.
