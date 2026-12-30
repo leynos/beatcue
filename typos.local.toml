@@ -29,6 +29,8 @@ ignore = [
   # does not use it, and the search that proved so.
   '`behavior`',
   '`grep -R "behavior" \.\.\.`',
+  # The deliberate misspelt method name quoted in the vendored CmdMox guides.
+  '`assert_caled\(\)`',
 ]
 
 [files]

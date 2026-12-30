@@ -37,12 +37,21 @@ right source of truth for use, maintenance, design, and planning work.
   between the 0.2.0 betas.
 - [Cuprum command runner adoption](cuprum-adoption.md) - Provenance, tag and
   digest verification, and how the vendored guides were imported.
+- [CmdMox users' guide](cmd-mox-users-guide.md) - Imported verbatim from CmdMox
+  `v0.3.0-beta1`; the reference for the CmdMox APIs BeatCue's tests use.
+- [CmdMox 0.3.0 migration guide](cmd-mox-v0-3-0-migration-guide.md) - Imported
+  verbatim from CmdMox `v0.3.0-beta1`; changes between 0.2.0 and 0.3.0.
+- [CmdMox adoption record](cmd-mox-adoption.md) - Provenance, tag and digest
+  verification, vendored guides, usage inventory, and migration assessment.
 
 ## Postmortems
 
 - [Cuprum v0.2.0-beta3 adoption](postmortems/cuprum-v0-2-0-beta3-adoption.md) -
   Documentation, performance, API flexibility and ergonomics findings from the
   command-runner adoption, with measurements and upstream recommendations.
+- [CmdMox v0.3.0-beta1 adoption](postmortems/cmd-mox-v0-3-0-beta1-adoption.md) -
+  Documentation, performance, API flexibility and ergonomics findings from the
+  command-mocking adoption, with measurements and upstream recommendations.
 
 ## Decision records
 

@@ -74,8 +74,8 @@ Planned capabilities are defined in the technical design and roadmap:
 - Rich human output with clean ASCII machine and LLM-facing payloads.
 - Cuprum-backed subprocess calls for `ffprobe` and `ffmpeg`, pinned to
   `cuprum==0.2.0b3`.
-- CmdMox-backed contract tests plus real-process tests for the command
-  adapters.
+- CmdMox-backed contract tests (pinned to `cmd-mox==0.3.0b1`) plus
+  real-process tests for the command adapters.
 - Deterministic cue extraction from colourgrams, optical flow, scene changes,
   and audio features.
 - Optional semantic annotation and object tracking behind domain-owned ports.
@@ -92,6 +92,8 @@ ______________________________________________________________________
 - [Roadmap](docs/roadmap.md) — planned features and delivery sequence
 - [Contributor guidance](AGENTS.md) — repository workflow and engineering
   standards
+- [CmdMox adoption record](docs/cmd-mox-adoption.md) — CmdMox provenance,
+  usage inventory, and migration assessment
 
 ______________________________________________________________________
 

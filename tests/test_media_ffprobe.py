@@ -25,7 +25,6 @@ if typ.TYPE_CHECKING:
 
     from beatcue.domain.ports import CommandRunner
 
-pytest_plugins = ["cmd_mox.pytest_plugin"]
 
 VALID_DOCUMENT = """
 {

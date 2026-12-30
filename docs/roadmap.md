@@ -151,7 +151,8 @@ beatcue-technical-design.md §§7, 13, 16, and 17.
   - Implementation: `tests/test_commands_cuprum.py`,
     `tests/test_media_ffprobe.py` and `tests/test_media_ffmpeg_audio.py` cover
     the mocks; `tests/test_media_real_process.py` adds independent checks
-    against the installed tools.
+    against the installed tools. CmdMox is pinned to `cmd-mox==0.3.0b1`; see
+    the [CmdMox adoption record](cmd-mox-adoption.md).
 
 ## 2. First vertical slice: stable cue outputs from the library
 

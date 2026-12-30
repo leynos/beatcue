@@ -125,7 +125,7 @@ def test_dev_dependency_group_includes_review_tooling() -> None:
     pyproject = _pyproject()
     dev_dependencies = pyproject["dependency-groups"]["dev"]
 
-    assert "cmd-mox>=0.2" in dev_dependencies, (
+    assert "cmd-mox==0.3.0b1" in dev_dependencies, (
         "dependency-groups.dev should include cmd-mox review tooling"
     )
     assert "syrupy>=5.3" in dev_dependencies, (

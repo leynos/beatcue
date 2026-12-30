@@ -20,6 +20,8 @@ import pytest
 
 # The fixtures are generated with ffprobe and ffmpeg, so the skip guard for
 # real tools lives beside them in this package's conftest.
+# The availability check below is deliberately unmarked so it still runs when
+# the tools are missing; the other tests skip on a machine without them.
 from conftest import REAL_TOOLS_AVAILABLE, requires_real_media_tools
 
 from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
@@ -35,9 +37,8 @@ from beatcue.domain.ports import CommandRequest
 if typ.TYPE_CHECKING:
     import pathlib
 
-pytestmark = requires_real_media_tools
 
-
+@requires_real_media_tools
 def test_probe_reads_real_media(clip_with_audio: pathlib.Path) -> None:
     """`ffprobe` reports the streams the fixture actually contains."""
     media = FfprobeMediaProbe(CuprumCommandRunner()).probe(clip_with_audio)
@@ -53,6 +54,7 @@ def test_probe_reads_real_media(clip_with_audio: pathlib.Path) -> None:
     }
 
 
+@requires_real_media_tools
 def test_probe_reports_media_without_audio(clip_without_audio: pathlib.Path) -> None:
     """A video-only fixture yields a valid probe with no audio stream."""
     media = FfprobeMediaProbe(CuprumCommandRunner()).probe(clip_without_audio)
@@ -61,6 +63,7 @@ def test_probe_reports_media_without_audio(clip_without_audio: pathlib.Path) -> 
     assert media.video_stream is not None
 
 
+@requires_real_media_tools
 def test_probe_rejects_unrecognized_media(corrupt_media: pathlib.Path) -> None:
     """A non-media file surfaces the failed command result, not a guess."""
     with pytest.raises(MediaProbeError) as excinfo:
@@ -70,6 +73,7 @@ def test_probe_rejects_unrecognized_media(corrupt_media: pathlib.Path) -> None:
     assert not excinfo.value.outcome.succeeded
 
 
+@requires_real_media_tools
 def test_extract_to_file_writes_decodable_pcm(
     clip_with_audio: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -88,6 +92,7 @@ def test_extract_to_file_writes_decodable_pcm(
         assert handle.getnframes() > 0
 
 
+@requires_real_media_tools
 def test_extract_to_bytes_matches_file_backed_duration(
     clip_with_audio: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -107,6 +112,7 @@ def test_extract_to_bytes_matches_file_backed_duration(
     assert piped_seconds == pytest.approx(wav_seconds, abs=0.05)
 
 
+@requires_real_media_tools
 def test_extract_reports_no_audio_as_a_diagnostic(
     clip_without_audio: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:
@@ -120,6 +126,7 @@ def test_extract_reports_no_audio_as_a_diagnostic(
     assert not (tmp_path / "audio.wav").exists()
 
 
+@requires_real_media_tools
 def test_runner_runs_in_the_requested_working_directory(
     clip_with_audio: pathlib.Path, tmp_path: pathlib.Path
 ) -> None:

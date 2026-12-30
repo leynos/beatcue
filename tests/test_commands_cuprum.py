@@ -32,7 +32,6 @@ from beatcue.domain.ports import CommandRequest
 if typ.TYPE_CHECKING:
     from cmd_mox import CmdMox
 
-pytest_plugins = ["cmd_mox.pytest_plugin"]
 
 TIMEOUT = 10.0
 
@@ -63,19 +62,28 @@ def test_run_verifies_the_exact_argument_vector(cmd_mox: CmdMox) -> None:
     assert outcome.duration_seconds >= 0.0
 
 
-def test_run_records_environment_keys_without_values(cmd_mox: CmdMox) -> None:
-    """The recorded overlay names keys only, never the secret values."""
-    cmd_mox.mock("ffprobe").with_env({"BEATCUE_TOKEN": "s3cret"}).returns(stdout="ok")
+def test_run_records_environment_keys_without_values(
+    cmd_mox: CmdMox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The overlay reaches the child, while the outcome names keys only."""
+    # A parent variable of the same name would otherwise satisfy the journal
+    # assertion even if the adapter dropped the overlay.
+    monkeypatch.setenv("BEATCUE_TOKEN", "inherited-from-parent-should-not-reach")
+    cmd_mox.mock("ffprobe").returns(stdout="ok")
+    overlay = {"BEATCUE_TOKEN": "s3cret"}
 
     outcome = _runner().run(
         CommandRequest(
             "ffprobe",
             ("-v", "error"),
             TIMEOUT,
-            environment={"BEATCUE_TOKEN": "s3cret"},
+            environment=overlay,
         )
     )
 
+    # CmdMox's `with_env()` injects a variable rather than observing what the
+    # caller passed, so the shim-captured environment is the witness here.
+    assert cmd_mox.journal[0].env["BEATCUE_TOKEN"] == overlay["BEATCUE_TOKEN"]
     assert outcome.environment_keys == ("BEATCUE_TOKEN",)
     assert "s3cret" not in repr(outcome)
 

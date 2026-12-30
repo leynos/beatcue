@@ -210,6 +210,41 @@ Tests for command adapters use CmdMox. Use CmdMox to verify exact command
 vectors and to simulate missing binaries, malformed JSON, non-zero exits, and
 no-audio media.
 
+### CmdMox conventions
+
+The development group pins `cmd-mox==0.3.0b1`. Read the vendored
+[docs/cmd-mox-users-guide.md](cmd-mox-users-guide.md) and
+[docs/cmd-mox-v0-3-0-migration-guide.md](cmd-mox-v0-3-0-migration-guide.md);
+they are generated imports from the release tag, so do not edit them by hand.
+Repository-owned provenance, the usage inventory, and the migration assessment
+live in [CmdMox adoption record](cmd-mox-adoption.md).
+
+- The pytest plugin is registered once in `tests/conftest.py` with
+  `pytest_plugins = ("cmd_mox.pytest_plugin",)`; do not add per-module
+  registrations. Tests use the `cmd_mox` fixture and its automatic replay and
+  verification lifecycle.
+- Import CmdMox names from the public package:
+  `from cmd_mox import CmdMox, Invocation, Regex`. Do not import from
+  `cmd_mox.controller`, `cmd_mox.command_runner`, `cmd_mox.expectations`, or
+  `cmd_mox.ipc.server`.
+- Use `with_args()` for exact argument vectors. When one argument is dynamic,
+  use `with_matching_args()` with literal strings and the documented comparators
+  (`Any`, `Contains`, `IsA`, `Predicate`, `Regex`, `StartsWith`), not
+  per-argument lambdas.
+- `with_env()` injects variables into the double and rejects conflicting
+  caller values; it does not assert that the caller supplied them. To observe
+  what the child received, assert on `cmd_mox.journal[...].env`, which records
+  the shim's captured environment.
+- `Invocation` does not record the working directory. Assert `outcome.cwd` from
+  the adapter and verify the real child's directory in
+  `tests/test_media_real_process.py`.
+- A CmdMox shim's shebang resolves `python3` through `PATH`. Invoke pytest
+  through `make test` (or put the worktree's `.venv/bin` first on `PATH`), as
+  `scripts/uv_gate.py` does; otherwise a system Python 3.12 can shadow a stdlib
+  module and the shim exits 1 (upstream issues #425 and #535).
+- Keep real-process tests independent of CmdMox, and keep deliberately
+  unmocked execution sites listed in the adoption record.
+
 ## Dependency extras
 
 Runtime capability extras are declared in `[project.optional-dependencies]` in

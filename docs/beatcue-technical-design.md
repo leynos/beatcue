@@ -970,6 +970,33 @@ non-zero for such input, and the extractor recognizes that case and returns an
 extraction with `has_audio=False` rather than raising. The measurements are in
 the [adoption postmortem](postmortems/cuprum-v0-2-0-beta3-adoption.md).
 
+### 16.2 Command-mocking boundary
+
+Command-adapter tests replace `ffprobe` and `ffmpeg` with CmdMox PATH shims
+rather than running the real tools. The development group pins
+`cmd-mox==0.3.0b1`, and its guides are vendored as
+[the CmdMox users' guide](cmd-mox-users-guide.md) and
+[the CmdMox 0.3.0 migration guide](cmd-mox-v0-3-0-migration-guide.md).
+Provenance, the usage inventory, and the migration assessment live in
+[CmdMox adoption record](cmd-mox-adoption.md); measurements and upstream
+findings live in the
+[CmdMox adoption postmortem](postmortems/cmd-mox-v0-3-0-beta1-adoption.md).
+
+The pytest plugin is registered once in `tests/conftest.py`, and tests import
+only public names from `cmd_mox`. CmdMox is a test dependency, never a
+production import: domain code must not import `cmd_mox`, the Hecate boundary
+check enforces that with a fixture package, and the command adapter stays the
+single process-launch site. The shim's shebang resolves `python3` through
+`PATH`, so test invocations put the virtualenv's `bin` directory first, as
+`scripts/uv_gate.py` does.
+
+Two CmdMox limitations shape the tests. `with_env()` injects variables into the
+double rather than asserting the caller supplied them, so environment
+forwarding is observed through `cmd_mox.journal[...].env`. `Invocation` does
+not record the working directory, so the CmdMox test asserts the adapter's
+recorded `cwd` and the independent real-process test verifies the child's
+effective directory.
+
 ## 17. Testing and verification
 
 The architecture makes testing a design constraint, not an afterthought.
@@ -989,7 +1016,11 @@ _Table 6: Verification responsibilities._
 CmdMox is the subprocess test boundary because it intercepts external commands
 with Python shims and integrates with pytest.[^13] Tests must not assert
 against incidental Rich formatting unless the test belongs to the human
-rendering adapter.
+rendering adapter. CmdMox tests prove exact argument vectors and response
+handling; independent real-process tests prove operating-system behaviour such
+as timeouts, working directories, byte capture, and real tool output, and the
+deliberately unmocked execution sites are listed in the
+[CmdMox adoption record](cmd-mox-adoption.md).
 
 Named invariants:
 
