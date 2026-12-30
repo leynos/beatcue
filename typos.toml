@@ -46,6 +46,7 @@ extend-ignore-re = [
     "\\brust-analyzer\\b",
     "\\{COLOR\\}",
     "\\{color\\}",
+    "`assert_caled\\(\\)`",
     "`behavior`",
     "`color`",
     "`fe0ba04`",
