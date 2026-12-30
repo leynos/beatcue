@@ -30,14 +30,16 @@ produced, without discarding outliers.
   `scripts/uv_gate.py` does during `make test`, so the shim shebang resolves
   the worktree interpreter rather than the system Python 3.12 (upstream issue
   #425).
-- Subprocess calls used captured output, `stdin=subprocess.DEVNULL` and no
-  shell.
+- Child processes were launched through Cuprum `0.2.0b3`
+  (`sh.make(...).run_sync` with captured output and an explicit empty
+  `StdinInput`), so the harness follows the repository scripting standards and
+  each timing includes Cuprum's launch cost equally for both versions.
 
 ## Contents
 
 | File                    | Workload and fields                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bench_cmdmox.py`       | The harness. `microbenchmarks.jsonl` and `suite.jsonl` were produced by running it with each worktree's `.venv/bin/python`, five microbenchmark rounds per version and three suite rounds per version.                                                                                                                                                                                                                              |
+| `bench_cmdmox.py`       | The harness. Launches every child through Cuprum (`cuprum==0.2.0b3`). `microbenchmarks.jsonl` and `suite.jsonl` were produced by running it with each worktree's `.venv/bin/python`, five microbenchmark rounds per version and three suite rounds per version.                                                                                                                                                                     |
 | `microbenchmarks.jsonl` | Five alternating rounds of per-version samples: 20 controller lifecycle samples (`lifecycle_ms`), 10 successful stub shim invocations (`shim_ms`), 10 error-path stub invocations (`error_shim_ms`), and 10 full controller cycles including one invocation (`cycle_ms`). Each record carries `round`, `label`, `workload` and raw `samples_ms`.                                                                                    |
 | `suite.jsonl`           | Three alternating rounds of pytest wall-clock time (`wall_s`) for the three CmdMox test modules (`target_serial`, `target_xdist`) and the full suite (`full_serial`, `full_xdist`), with `returncode`, `peak_child_rss_kib`, `command`, `tail`, `label`, `round` and `workload`.                                                                                                                                                    |
 | `mutation_checks.py`    | Runs each focused test unmodified as a control, then applies nine deliberate defects to scratch copies of each worktree and runs the same test. Launches `rsync` and the worktree interpreter through Cuprum (`cuprum==0.2.0b3`).                                                                                                                                                                                                   |

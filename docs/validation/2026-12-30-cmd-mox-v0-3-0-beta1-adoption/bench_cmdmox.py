@@ -24,13 +24,20 @@ from __future__ import annotations
 import json
 import resource
 import shutil
-import subprocess  # ruff: ignore[suspicious-subprocess-import] - fixed argv only, no shell
 import sys
 import time
 from importlib import metadata
 from pathlib import Path
 
 from cmd_mox import CmdMox
+from cuprum import (
+    ExecutionContext,
+    Program,
+    ProgramCatalogue,
+    StdinInput,
+    scoped,
+    sh,
+)
 
 DEFAULT_ROUNDS = 5
 ACCEPTED_EXIT_CODES = 2
@@ -38,6 +45,11 @@ EXIT_CODE_OK = 0
 LIFECYCLE_SAMPLES = 20
 INVOCATION_SAMPLES = 10
 SUITE_OPTION = "--suite"
+
+
+def _catalogue(program: str) -> ProgramCatalogue:
+    """Return a one-program catalogue for a benchmarked executable."""
+    return ProgramCatalogue.from_programs(Program(program), name="cmd-mox-benchmark")
 
 
 def _version() -> str:
@@ -74,20 +86,20 @@ def _invocation_round(runs: int, *, exit_code: int = EXIT_CODE_OK) -> list[float
         mox.stub("ffprobe").returns(stdout="", stderr="", exit_code=exit_code)
         mox.replay()
         tool = _shim_tool()
-        for _ in range(runs):
-            started = time.perf_counter()
-            done = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
-                [tool, "-version"],
-                capture_output=True,
-                text=True,
-                stdin=subprocess.DEVNULL,
-                check=False,
-            )
-            elapsed = (time.perf_counter() - started) * 1000
-            if done.returncode != exit_code:
-                msg = f"shim returned {done.returncode}, expected {exit_code}"
-                raise SystemExit(msg)
-            samples.append(elapsed)
+        catalogue = _catalogue(tool)
+        with scoped(catalogue=catalogue):
+            command = sh.make(Program(tool), catalogue=catalogue)("-version")
+            for _ in range(runs):
+                started = time.perf_counter()
+                done = command.run_sync(
+                    context=ExecutionContext(),
+                    stdin=StdinInput(text=""),
+                )
+                elapsed = (time.perf_counter() - started) * 1000
+                if done.exit_code != exit_code:
+                    msg = f"shim returned {done.exit_code}, expected {exit_code}"
+                    raise SystemExit(msg)
+                samples.append(elapsed)
         # Stubs are excluded from call-count verification, so count the
         # shim-captured journal entries to prove every call reached the server.
         if len(mox.journal) != runs:
@@ -106,15 +118,15 @@ def _cycle_round(runs: int) -> list[float]:
             mox.stub("ffprobe").returns(stdout="", stderr="", exit_code=EXIT_CODE_OK)
             mox.replay()
             tool = _shim_tool()
-            done = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
-                [tool, "-version"],
-                capture_output=True,
-                text=True,
-                stdin=subprocess.DEVNULL,
-                check=False,
-            )
-            if done.returncode != EXIT_CODE_OK:
-                msg = f"shim failed with status {done.returncode}"
+            catalogue = _catalogue(tool)
+            with scoped(catalogue=catalogue):
+                command = sh.make(Program(tool), catalogue=catalogue)("-version")
+                done = command.run_sync(
+                    context=ExecutionContext(),
+                    stdin=StdinInput(text=""),
+                )
+            if done.exit_code != EXIT_CODE_OK:
+                msg = f"shim failed with status {done.exit_code}"
                 raise SystemExit(msg)
             if len(mox.journal) != 1:
                 msg = "cycle invocation was not recorded in the journal"
@@ -124,22 +136,22 @@ def _cycle_round(runs: int) -> list[float]:
     return samples
 
 
-def _suite(command: list[str]) -> dict[str, object]:
+def _suite(args: tuple[str, ...]) -> dict[str, object]:
     """Run one pytest command and report wall time and peak child RSS."""
-    started = time.perf_counter()
-    done = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell
-        command,
-        cwd=Path.cwd(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    elapsed = time.perf_counter() - started
+    catalogue = _catalogue(sys.executable)
+    with scoped(catalogue=catalogue):
+        command = sh.make(Program(sys.executable), catalogue=catalogue)(*args)
+        started = time.perf_counter()
+        done = command.run_sync(
+            context=ExecutionContext(cwd=Path.cwd()),
+            stdin=StdinInput(text=""),
+        )
+        elapsed = time.perf_counter() - started
     peak_child_kib = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
     return {
-        "command": command,
+        "command": [sys.executable, *args],
         "wall_s": round(elapsed, 3),
-        "returncode": done.returncode,
+        "returncode": done.exit_code,
         "peak_child_rss_kib": peak_child_kib,
         "tail": (done.stdout + done.stderr)[-500:],
     }
@@ -147,19 +159,18 @@ def _suite(command: list[str]) -> dict[str, object]:
 
 def _suite_rounds(label: str, round_index: int | None) -> None:
     """Run the full pytest suite serially and under xdist."""
-    pytest_cmd = [sys.executable, "-m", "pytest"]
-    target_modules = [
+    target_modules = (
         "tests/test_commands_cuprum.py",
         "tests/test_media_ffprobe.py",
         "tests/test_media_ffmpeg_audio.py",
-    ]
-    for name, command in (
-        ("target_serial", [*pytest_cmd, "-q", *target_modules]),
-        ("target_xdist", [*pytest_cmd, "-q", "-n", "auto", *target_modules]),
-        ("full_serial", [*pytest_cmd, "-q"]),
-        ("full_xdist", [*pytest_cmd, "-q", "-n", "auto"]),
+    )
+    for name, args in (
+        ("target_serial", ("-m", "pytest", "-q", *target_modules)),
+        ("target_xdist", ("-m", "pytest", "-q", "-n", "auto", *target_modules)),
+        ("full_serial", ("-m", "pytest", "-q")),
+        ("full_xdist", ("-m", "pytest", "-q", "-n", "auto")),
     ):
-        result = _suite(command)
+        result = _suite(args)
         record: dict[str, object] = {"label": label, "workload": name}
         if round_index is not None:
             record["round"] = round_index

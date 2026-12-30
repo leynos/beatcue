@@ -16,14 +16,14 @@ found to prove less than its name claimed, and mutation testing led to a
 stronger assertion.
 
 Performance moved in two directions. The 0.3 shim startup is slower per
-invocation (median 107.7 ms to 164.1 ms on this host, agreeing with upstream
-issue [#538](https://github.com/leynos/cmd-mox/issues/538)), but 0.2.0 paid
-about 0.5 s of silent teardown after an invocation, so the three CmdMox modules
-run roughly twice as fast serially (21.52 s to 10.97 s) and the full suite fell
-from 28.82 s to 17.38 s; under xdist the difference is small. CmdMox expressed
-every BeatCue requirement without a workaround; the one gap (no working
-directory on `Invocation`) is covered by an independent real-process test and
-tracked upstream.
+invocation (median 109.5 ms to 140.8 ms in the final run on this host, agreeing
+with upstream issue [#538](https://github.com/leynos/cmd-mox/issues/538)), but
+0.2.0 paid about 0.5 s of teardown after an invocation, so the three CmdMox
+modules run roughly twice as fast serially (20.44 s to 10.80 s) and the full
+suite fell from 26.76 s to 17.46 s; under xdist the difference is small. CmdMox
+expressed every BeatCue requirement without a workaround; the one gap (no
+working directory on `Invocation`) is covered by an independent real-process
+test and tracked upstream.
 
 ## Scope and verification of the release
 
@@ -132,16 +132,17 @@ candidate branch with `cmd-mox 0.3.0b1`. Both use uv-managed CPython 3.15.2
 other agents. Each run puts `.venv/bin` first on `PATH`, matching
 `scripts/uv_gate.py`, so the shim shebang resolves the right interpreter.
 
-Microbenchmarks alternate 0.2 and 0.3 for five rounds. Each round takes 20
-controller lifecycle samples (enter, stub, replay, verify, exit), 10 stub-shim
-invocations through `shutil.which("ffprobe")` with `stdin=subprocess.DEVNULL`,
-10 error-path invocations with exit status 2, and 10 full controller cycles
-that include one invocation. Suite timings alternate three rounds each of the
-three CmdMox test modules and the full suite, serial and `-n auto`, via
-
-`python -m pytest` in each worktree. Raw samples are committed verbatim in
-`microbenchmarks.jsonl`, `suite.jsonl`, and `mutation-checks.jsonl`; the
-validation
+Microbenchmarks alternate 0.2 and 0.3 for five rounds. The harness launches
+every child through Cuprum 0.2.0b3 (`sh.make(...).run_sync` with an explicit
+empty `StdinInput`), so each invocation measurement includes Cuprum's own
+launch overhead, equally in both versions. Each round takes 20 controller
+lifecycle samples (enter, stub, replay, verify, exit), 10 stub-shim invocations
+through the `ffprobe` shim on `PATH`, 10 error-path invocations with exit
+status 2, and 10 full controller cycles that include one invocation. Suite
+timings alternate three rounds each of the three CmdMox test modules and the
+full suite, serial and `-n auto`, via `python -m pytest` in each worktree. Raw
+samples are committed verbatim in `microbenchmarks.jsonl`, `suite.jsonl`, and
+`mutation-checks.jsonl`; the validation
 [README](../validation/2026-12-30-cmd-mox-v0-3-0-beta1-adoption/README.md)
 lists fields and conventions.
 
@@ -158,10 +159,10 @@ Per-sample timings in milliseconds from the committed run
 
 | Workload                                | Samples | 0.2.0 median (mean) | 0.3.0b1 median (mean) | Change              |
 | --------------------------------------- | ------- | ------------------- | --------------------- | ------------------- |
-| Controller lifecycle, no invocation     | 100     | 3.08 (3.80)         | 1.71 (3.41)           | −1.37 ms            |
-| Successful stub-shim invocation         | 50      | 107.68 (132.19)     | 164.14 (193.94)       | +56.46 ms (+52.4%)  |
-| Error-path stub-shim invocation         | 50      | 112.06 (116.87)     | 181.23 (184.96)       | +69.17 ms (+61.7%)  |
-| Full lifecycle including one invocation | 50      | 625.15 (629.36)     | 241.51 (249.23)       | −383.64 ms (−61.4%) |
+| Controller lifecycle, no invocation     | 100     | 3.22 (3.13)         | 1.71 (2.08)           | −1.51 ms (−46.9%)   |
+| Successful stub-shim invocation         | 50      | 109.53 (113.19)     | 140.84 (150.23)       | +31.31 ms (+28.6%)  |
+| Error-path stub-shim invocation         | 50      | 93.35 (98.40)       | 139.16 (146.03)       | +45.82 ms (+49.1%)  |
+| Full lifecycle including one invocation | 50      | 597.00 (607.06)     | 214.82 (217.85)       | −382.18 ms (−64.0%) |
 
 The no-invocation lifecycle is milliseconds on both versions (0.2.0 is noisier
 at this scale); the approximately 0.5 s cost appears only in the lifecycle that
@@ -172,10 +173,10 @@ parentheses):
 
 | Workload                        | 0.2.0 median (range) | 0.3.0b1 median (range) | Change |
 | ------------------------------- | -------------------- | ---------------------- | ------ |
-| Three CmdMox modules, serial    | 21.52 (20.95–22.23)  | 10.97 (10.47–12.96)    | −49.0% |
-| Three CmdMox modules, `-n auto` | 8.47 (8.09–8.95)     | 8.07 (6.90–8.39)       | noise  |
-| Full suite, serial              | 28.82 (27.79–30.68)  | 17.38 (16.73–18.09)    | −39.7% |
-| Full suite, `-n auto`           | 11.13 (8.04–12.54)   | 8.86 (8.75–10.58)      | noise  |
+| Three CmdMox modules, serial    | 20.44 (20.34–20.94)  | 10.80 (10.17–10.84)    | −47.2% |
+| Three CmdMox modules, `-n auto` | 6.80 (6.21–6.80)     | 6.83 (6.47–7.00)       | noise  |
+| Full suite, serial              | 26.76 (26.69–27.21)  | 17.46 (15.36–17.59)    | −34.8% |
+| Full suite, `-n auto`           | 8.53 (7.96–8.94)     | 8.55 (8.07–8.73)       | noise  |
 
 Per-test durations explain the serial difference. In a separate
 `pytest --durations=0` run, 27 CmdMox tests in 0.2.0 each spent about 0.48 s in
@@ -189,8 +190,8 @@ per-invocation cost is the #538 shim startup regression; the teardown saving
 outweighs it for suites with many short-lived CmdMox tests such as BeatCue's.
 
 Peak child RSS from `suite.jsonl` is a cumulative `RUSAGE_CHILDREN` high-water
-mark, not per-version memory; it ranged from about 80 MiB for the target
-modules to about 108 MiB for the full suite, and is not attributable to CmdMox.
+mark, not per-version memory; in the final run it was 80 MiB or more for the
+target modules and the full suite, and is not attributable to CmdMox.
 
 ### Flake rate and limitations
 
@@ -387,10 +388,10 @@ than duplicated.
 ### 1. Defect: shim startup is ~30–60% slower in 0.3.0b1 ([#538])
 
 - **Observed problem:** success-path stub-shim invocation median rose from
-  107.7 ms to 164.1 ms on this host; earlier runs measured 95.9 ms to 146.3 ms,
-  96.3 ms to 153.1 ms, and 111.2 ms to 145.3 ms. The error path rose from 112.1
-  ms to 181.2 ms in the committed run and from 92.3 ms to 144.2 ms in an
-  earlier one.
+  109.5 ms to 140.8 ms in the final Cuprum-launched run on this host; earlier
+  direct-launch runs measured 107.7 ms to 164.1 ms, 95.9 ms to 146.3 ms, 96.3
+  ms to 153.1 ms, and 111.2 ms to 145.3 ms. The error path rose from 93.4 ms to
+  139.2 ms in the final run and from 112.1 ms to 181.2 ms in an earlier one.
 - **Affected boundary:** shim startup and import graph (`cmd_mox/shim.py`,
   `cmd_mox/__init__.py`).
 - **Minimal reproduction:** the `shim_ms` workload in
@@ -463,9 +464,16 @@ than duplicated.
 
 ### 6. Performance investigation: 0.2.0 teardown wait
 
-- **Observed problem:** 0.2.0's IPC server called `serve_forever()` without
-  passing the 0.1 s accept timeout, so each CmdMox test waited ~0.5 s in
-  teardown; 0.3.0b1 passes it and completes in ~0.08 s. This is an improvement,
-  not a regression, and is recorded here so future comparisons account for it
-  and so the 0.2-vs-0.3 suite timing difference is not misattributed. No
-  upstream issue is needed; 0.3.0b1 already contains the fix.
+- **Observed problem:** pytest teardown after a CmdMox invocation took about
+  0.49 s per test in 0.2.0 and about 0.08 s in 0.3.0b1, and the measured
+  invocation-plus-lifecycle cycle fell from a 597 ms median to 215 ms. Source
+  inspection shows 0.2.0 assigned `server.timeout = self.accept_timeout` and
+  called `serve_forever()` with no argument, while 0.3.0b1 passes
+  `self.accept_timeout` as the poll interval and its code comment notes that
+  the timeout attribute never reached the loop's `select` call. That is the
+  plausible explanation, but the trigger was not isolated experimentally, so it
+  is recorded as an observed improvement correlated with the 0.3.0b1 change,
+  not as a confirmed causal fix. Every 0.2.0 teardown after an invocation also
+  logged an `IPC received malformed JSON` error; 0.3.0b1 logs a less noisy
+  error and no longer emits the traceback. No upstream issue is needed; 0.3.0b1
+  already contains the change.
