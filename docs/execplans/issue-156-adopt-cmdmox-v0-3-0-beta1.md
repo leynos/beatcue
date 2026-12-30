@@ -73,7 +73,10 @@ repository.
   postmortem; raised upstream issue `leynos/cmd-mox#596`.
 - [x] Completed iterative CodeRabbit review; the final pass reported zero
   findings.
-- [ ] Run final deterministic gates, push, open the pull request, and merge
+- [x] Ran the full local deterministic gates and pushed; opened draft pull
+  request #166 with green CI (`lint-test`), and resolved the CodeScene delta
+  finding.
+- [ ] Complete the hosted completeness assessments and merge the pull request
   (in progress).
 
 ## Surprises & Discoveries
@@ -168,6 +171,6 @@ Branch: `issue-156-adopt-cmdmox-v0-3-0-beta1` (issue
 [#156](https://github.com/leynos/beatcue/issues/156)).
 
 Progress: dependency pinned, guides vendored, tests migrated and strengthened,
-performance and mutation evidence collected, documentation written, and
-CodeRabbit review clean. Remaining: final deterministic gates, pull request
-creation, CI, and merge.
+performance and mutation evidence collected, documentation written, CodeRabbit
+review clean, local gates green, pull request #166 open with green CI and a
+clean CodeScene delta. Remaining: hosted completeness assessments and merge.

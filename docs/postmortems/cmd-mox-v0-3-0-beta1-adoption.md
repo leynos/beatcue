@@ -369,8 +369,10 @@ cleanup was a one-line change.
 - The environment-overlay assertion reads `journal[0].env`, which couples the
   test to `Invocation.env` being complete; it is public API, but if #596 adds a
   strict matcher the test can move to it.
-- The real-process tests skip when `ffprobe`/`ffmpeg` are absent locally (CI
-  fails if they are missing).
+- The real-process tests skip when `ffprobe`/`ffmpeg` are absent locally; the
+  unmarked availability check fails in CI when the tools are missing. A review
+  caught that the module-wide skip marker had also skipped that guard before
+  the marker was moved to the individual tests.
 - Performance evidence is Linux-only and was not captured under CI's exact
   `make test` invocation.
 

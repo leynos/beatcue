@@ -62,8 +62,13 @@ def test_run_verifies_the_exact_argument_vector(cmd_mox: CmdMox) -> None:
     assert outcome.duration_seconds >= 0.0
 
 
-def test_run_records_environment_keys_without_values(cmd_mox: CmdMox) -> None:
+def test_run_records_environment_keys_without_values(
+    cmd_mox: CmdMox, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The overlay reaches the child, while the outcome names keys only."""
+    # A parent variable of the same name would otherwise satisfy the journal
+    # assertion even if the adapter dropped the overlay.
+    monkeypatch.setenv("BEATCUE_TOKEN", "inherited-from-parent-should-not-reach")
     cmd_mox.mock("ffprobe").returns(stdout="ok")
     overlay = {"BEATCUE_TOKEN": "s3cret"}
 
