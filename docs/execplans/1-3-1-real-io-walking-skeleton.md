@@ -540,15 +540,17 @@ git diff --name-only bd42cf7 -- . ':(exclude)docs/execplans' | wc -l
   with a focused regression test, including a real-binary-adjacent subprocess
   check for the tier switch and a Hypothesis boundary test for cue ranges.
 
-- Observation (2026-12-19): a writer cleanup failure after publication turned
-  a committed write into an error even though the target held the complete
-  document, and a cleanup failure before publication could mask the original
-  error. D23 makes publication the commit point: post-publication cleanup warns
-  and leaves the published target, while pre-publication cleanup adds a note to
-  the original error. The branch was also rebased onto `origin/main` at
-  `bd42cf7`; the branch-owned diff is 50 non-ExecPlan files, +1,921 production
-  lines, +3,259 test lines, +68 configuration lines, and +361 documentation
-  lines, and the overrun remains escalated in D19.
+- Observation (2026-12-19; counts updated 2026-12-31): a writer cleanup failure
+  after publication turned a committed write into an error even though the
+  target held the complete document, and a cleanup failure before publication
+  could mask the original error. D23 makes publication the commit point:
+  post-publication cleanup warns and leaves the published target, while
+  pre-publication cleanup adds a note to the original error. D24 keeps that
+  warning non-fatal when warning filters treat `RuntimeWarning` as an error.
+  The branch was also rebased onto `origin/main` at `bd42cf7`; the branch-owned
+  diff is 50 non-ExecPlan files, +1,926 production lines, +3,396 test lines,
+  +68 configuration lines, and +363 documentation lines, and the overrun
+  remains escalated in D19.
 
 ## Decision log
 
@@ -691,7 +693,8 @@ git diff --name-only bd42cf7 -- . ':(exclude)docs/execplans' | wc -l
   exclusive-create mode could leave a partial file after a disk error, after
   which every retry would fail with `OutputExistsError` (panel finding,
   Doggylump). Date/Author: 2026-11-17, planning agent; revised after panel
-  review and the 2026-12-19 assessment repair (D23).
+  review and the 2026-12-19 assessment repair (D23) and 2026-12-31 D24
+  warning-filter repair.
 
 - D11. Decision: record decisions D1, D2, D4, D5, D6, D12, and the skeleton's
   lifecycle in ADR 0011, "Walking-skeleton subprocess boundary and media-tools
@@ -779,9 +782,9 @@ git diff --name-only bd42cf7 -- . ':(exclude)docs/execplans' | wc -l
 - D19. Decision (2026-12-18, implementation; revised after assessments): record
   the tolerance overrun accurately and escalate it rather than compress tests
   artificially or rewrite the approved budgets. Against live target `bd42cf7`
-  the branch-owned diff is 50 non-ExecPlan files (limit 44), +1,921 production
-  lines (limit 950), +3,259 test lines (limit 1,600), +68 configuration lines
-  (limit 90), and +361 documentation lines (limit 550). The 77-file diff
+  the branch-owned diff is 50 non-ExecPlan files (limit 44), +1,926 production
+  lines (limit 950), +3,396 test lines (limit 1,600), +68 configuration lines
+  (limit 90), and +363 documentation lines (limit 550). The 77-file diff
   against planning base `9f219c8` includes later `main` commits and is
   main-inclusive, not branch-owned. **Escalation:** the file, production, and
   test overruns require user acceptance or a scope decision; this entry by the
@@ -845,13 +848,26 @@ git diff --name-only bd42cf7 -- . ':(exclude)docs/execplans' | wc -l
   failure before publication could mask the publication error. Date/Author:
   2026-12-19, implementation agent.
 
+- D24. Decision (2026-12-31, assessment repair): keep the post-publication
+  cleanup warning non-fatal when callers configure `RuntimeWarning` as an
+  error, such as `PYTHONWARNINGS=error::RuntimeWarning`. Catch that warning
+  after `warnings.warn` so publication remains committed even under a
+  warnings-as-errors filter, and add a regression test with
+  `warnings.simplefilter("error", RuntimeWarning)`. Update design §19 and the
+  developers' guide to state the warning-filter independence, and refresh the
+  branch-owned counts in D19 and the outcomes. Rationale: the fifth ExecPlan
+  assessment on the coverage-follow-up commit found that a cleanup failure
+  after publication still raised when warnings were errors and that the plan's
+  live test-line count had not been updated for the tests-only follow-up.
+  Date/Author: 2026-12-31, implementation agent.
+
 ## Outcomes & retrospective
 
 Implemented on 2026-12-18, with assessment repairs on 2026-12-19, on branch
 `1-3-1-real-io-walking-skeleton`, rebased onto `origin/main` at `bd42cf7`.
 
 - Local validation: `make check-fmt`, `make typecheck`, `make lint`, and
-  `make test` pass (`360 passed, 1 skipped`; the skip is
+  `make test` pass (`375 passed, 1 skipped`; the skip is
   `test_real_media_tools_are_available_in_ci` outside CI). `make test-media`
   passes on the host with FFmpeg 7.1.5: seven `media_tools` tests passed (two
   real-tool BDD scenarios, real stream-selection, rotated-video dimensions,
@@ -881,15 +897,15 @@ Implemented on 2026-12-18, with assessment repairs on 2026-12-19, on branch
 - Host counts (branch-owned diff against live target `bd42cf7`, including
   untracked files, excluding snapshots, fixture JSON, and this plan from line
   counts): 50 non-ExecPlan files against the 44-file limit; production
-  `beatcue/` net +1,921 lines across 13 files; tests net +3,259 lines across 22
+  `beatcue/` net +1,926 lines across 13 files; tests net +3,396 lines across 22
   test paths (22 counted files); configuration +68 lines across 3 files;
-  documentation +361 lines across 7 files. Against planning base `9f219c8` the
+  documentation +363 lines across 7 files. Against planning base `9f219c8` the
   diff is 77 files and includes later `main` changes, so it is not
   branch-owned. Snapshots: `tests/__snapshots__/test_writers_webvtt.ambr` and
   `tests/__snapshots__/test_walking_skeleton_bdd.ambr`.
 - Deviations: D5 self-reference not added (already covered by `main`'s
   `.deps` and dev pin); D6 uses Cuprum 0.2 native timeout/cancellation and
-  running-loop translation; D17–D23 record the rebase adaptation, tolerance
+  running-loop translation; D17–D24 record the rebase adaptation, tolerance
   overrun escalation (user decision pending on the overrun), and assessment
   repairs. The `FORCE_COLOR` hazard remains in vendored `scripts/uv_gate.py`
   (gates use `env -u FORCE_COLOR`); it was not patched locally.
@@ -2423,6 +2439,10 @@ File inventory (39 files; the limit in `Tolerances` is 44):
   post-publication cleanup and original-error preservation before publication;
   updated the design, developers' guide, plan obligations, and branch-owned
   tolerance counts against `bd42cf7`.
+- 2026-12-31: ExecPlan assessment repair (D24) on the coverage-follow-up head.
+  Kept the post-publication cleanup warning non-fatal under a
+  warnings-as-errors filter, added a regression test, documented the filter
+  independence, and refreshed the branch-owned test and documentation counts.
 - 2026-11-17: expert-panel revision. Fixed the lost `\u003e` escape text
   (D9); compacted the domain to four modules and generated the fixture at test
   time (D13), lowering the file inventory from about 56 to 39 and the

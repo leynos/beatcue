@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pathlib
+import warnings
 
 import pytest
 
@@ -65,6 +66,23 @@ def test_writer_warns_when_cleanup_fails_after_publication(
 
     assert written.path == target
     assert target.read_text(encoding="utf-8") == render_webvtt(result)
+    leftovers = [path for path in tmp_path.iterdir() if path.suffix == ".tmp"]
+    assert len(leftovers) == 1
+
+
+def test_writer_cleanup_warning_remains_non_fatal_under_error_filter(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A warning-as-error filter must not turn committed publication into failure."""
+    target = tmp_path / "cues.vtt"
+    _fail_temporary_unlink(monkeypatch)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        written = WebVttCueWriter().write(_result(), OutputTarget(path=target))
+
+    assert written.path == target
+    assert target.exists()
     leftovers = [path for path in tmp_path.iterdir() if path.suffix == ".tmp"]
     assert len(leftovers) == 1
 

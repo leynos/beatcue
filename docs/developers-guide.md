@@ -272,8 +272,9 @@ Adapter layout:
   WebVTT file-body grammar, and publishes it atomically through a temporary
   file. Publication is the commit point; temporary-file cleanup is best-effort,
   so a post-publication cleanup failure emits a `RuntimeWarning` and leaves the
-  published target in place, while a pre-publication cleanup failure adds a
-  note to the original publication error without masking it.
+  published target in place even when warning filters turn that warning into an
+  error, while a pre-publication cleanup failure adds a note to the original
+  publication error without masking it.
 - `beatcue/config/compose.py` is the composition root that wires them,
   including `build_walking_skeleton`, which builds one shared runner allowed
   exactly `{"ffprobe", "ffmpeg"}` and raises `DependencyUnavailableError` when

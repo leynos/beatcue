@@ -10,6 +10,7 @@ best-effort, and a cleanup failure cannot undo or mask publication.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -299,4 +300,7 @@ def _discard_after_publication(temporary: pathlib.Path, target: pathlib.Path) ->
         msg = (
             f"published {target} but could not remove temporary file {temporary}: {exc}"
         )
-        warnings.warn(msg, RuntimeWarning, stacklevel=3)
+        # Callers may configure RuntimeWarning as an error; publication has
+        # already succeeded, so cleanup must remain best-effort.
+        with contextlib.suppress(RuntimeWarning):
+            warnings.warn(msg, RuntimeWarning, stacklevel=3)

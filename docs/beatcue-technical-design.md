@@ -1145,7 +1145,8 @@ Security rules:
   flushes the file, and then replaces the target path with an atomic rename.
   Publication is the commit point: failed writes remove the temporary file and
   leave any existing target unchanged, and a cleanup failure after publication
-  warns rather than turning a committed write into an error.
+  warns rather than turning a committed write into an error, even under a
+  warnings-as-errors filter.
 
 ## 20. Implementation phases
 
