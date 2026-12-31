@@ -16,10 +16,23 @@ import dataclasses as dc
 import enum
 import typing as typ
 
+from beatcue.domain.errors import InputMediaError
+
 if typ.TYPE_CHECKING:
     import pathlib
 
     from beatcue.domain.ports import CommandOutcome
+
+
+__all__ = [
+    "AudioExtractionError",
+    "FailureDetail",
+    "MediaAdapterError",
+    "MediaFailure",
+    "MediaProbeError",
+]
+
+_MAX_STDERR_TAIL_CHARS = 2_000
 
 
 @dc.dataclass(frozen=True, slots=True)
@@ -47,11 +60,14 @@ class MediaFailure(enum.StrEnum):
     NON_OBJECT_DOCUMENT = "non_object_document"
     MISSING_DURATION = "missing_duration"
     NON_POSITIVE_DURATION = "non_positive_duration"
+    NO_VIDEO_STREAM = "no_video_stream"
+    MISSING_FRAME_RATE = "missing_frame_rate"
+    MISSING_DIMENSIONS = "missing_dimensions"
 
 
 _MESSAGES = {
     MediaFailure.EXIT_NON_ZERO: (
-        "{program} exited with status {exit_code} for {source}"
+        "{program} exited with status {exit_code} for {source}{diagnostic}"
     ),
     MediaFailure.COMMAND: "{program} could not run: {reason}",
     MediaFailure.MALFORMED_JSON: "{program} produced malformed JSON for {source}",
@@ -65,10 +81,26 @@ _MESSAGES = {
     MediaFailure.NON_POSITIVE_DURATION: (
         "{program} reported a non-positive duration for {source}"
     ),
+    MediaFailure.NO_VIDEO_STREAM: (
+        "{program} reported no usable video stream for {source}"
+    ),
+    MediaFailure.MISSING_FRAME_RATE: (
+        "{program} reported no usable frame rate for {source}"
+    ),
+    MediaFailure.MISSING_DIMENSIONS: (
+        "{program} reported no usable dimensions for {source}"
+    ),
 }
 
 
-class MediaAdapterError(Exception):
+def _bounded_stderr_tail(outcome: CommandOutcome | None) -> str:
+    """Return at most the last 2,000 characters of captured standard error."""
+    if outcome is None:
+        return ""
+    return (outcome.stderr or "")[-_MAX_STDERR_TAIL_CHARS:]
+
+
+class MediaAdapterError(InputMediaError):
     """A media adapter could not complete its work.
 
     Attributes
@@ -81,6 +113,9 @@ class MediaAdapterError(Exception):
         The recorded command outcome, when the command ran and exited.
     source:
         The media path the adapter was working on, when it had one.
+    reason:
+        The concise failure reason, or the bounded standard-error diagnostic
+        for a non-zero exit.
     """
 
     def __init__(self, failure: MediaFailure, detail: FailureDetail) -> None:
@@ -94,19 +129,28 @@ class MediaAdapterError(Exception):
             The tool, media path, command outcome, short reason, and the
             exception to chain as ``__cause__``.
         """
+        tail = (
+            _bounded_stderr_tail(detail.outcome)
+            if failure is MediaFailure.EXIT_NON_ZERO
+            else ""
+        )
+        reason = detail.reason or tail or failure.value
+        diagnostic = f": {tail}" if tail else ""
         message = _MESSAGES[failure].format(
             program=detail.program,
             source=detail.source,
-            reason=detail.reason,
+            reason=reason,
             exit_code=(
                 detail.outcome.exit_code if detail.outcome is not None else None
             ),
+            diagnostic=diagnostic,
         )
         super().__init__(message)
         self.failure = failure
         self.program = detail.program
         self.source = detail.source
         self.outcome = detail.outcome
+        self.reason = reason
         self.__cause__ = detail.cause
 
 

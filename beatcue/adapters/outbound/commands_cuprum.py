@@ -25,6 +25,7 @@ Four decisions are worth stating explicitly:
 
 from __future__ import annotations
 
+import errno
 import math
 import typing as typ
 
@@ -35,6 +36,7 @@ from cuprum import (
     ExecutionContext,
     Program,
     ProgramCatalogue,
+    RunningEventLoopError,
     SafeCmd,
     StdinInput,
     TimeoutExpired,
@@ -44,6 +46,7 @@ from cuprum import (
 
 from beatcue.adapters.outbound.commands_catalogue import build_catalogue
 from beatcue.domain.command_errors import (
+    CommandRunnerContextError,
     CommandSpawnError,
     CommandTimeoutError,
     ExecutableNotFoundError,
@@ -54,11 +57,25 @@ from beatcue.domain.ports import BytesCommandOutcome, CommandOutcome, CommandReq
 
 if typ.TYPE_CHECKING:
     import collections.abc as cabc
+    import pathlib
 
 # Cuprum waits this long after a termination request before it kills the child.
 # Half a second is Cuprum's own default and is short enough that a cancelled
 # extraction is reclaimed promptly.
 DEFAULT_CANCEL_GRACE_SECONDS = 0.5
+
+
+class _OutcomeCommon(typ.TypedDict):
+    """Recorded fields shared by text and byte-exact command outcomes."""
+
+    program: str
+    argv: tuple[str, ...]
+    cwd: pathlib.Path | None
+    environment_keys: tuple[str, ...]
+    timeout_seconds: float
+    exit_code: int
+    duration_seconds: float
+    resolved_path: str | None
 
 
 class CuprumCommandRunner:
@@ -118,6 +135,8 @@ class CuprumCommandRunner:
             If the process could not be started for another reason.
         CommandTimeoutError
             If the deadline expired; partial output is carried on the error.
+        CommandRunnerContextError
+            If called from inside a running event loop.
         """
         result = _translate_failures(request, lambda: self._run_text(request))
         # A CapturedResult always carries strings; an explicit-options
@@ -127,16 +146,9 @@ class CuprumCommandRunner:
         else:
             stdout, stderr = result.stdout or "", result.stderr or ""
         return CommandOutcome(
-            program=request.program,
-            argv=tuple(result.argv),
-            cwd=request.cwd,
-            environment_keys=tuple(sorted(request.environment or {})),
-            timeout_seconds=request.timeout_seconds,
-            exit_code=result.exit_code,
+            **_outcome_common(request, result),
             stdout=stdout,
             stderr=stderr,
-            duration_seconds=float(result.duration),
-            resolved_path=result.resolved_path,
         )
 
     def run_bytes(self, request: CommandRequest) -> BytesCommandOutcome:
@@ -163,19 +175,14 @@ class CuprumCommandRunner:
             If the process could not be started for another reason.
         CommandTimeoutError
             If the deadline expired; partial output is carried on the error.
+        CommandRunnerContextError
+            If called from inside a running event loop.
         """
         result = _translate_failures(request, lambda: self._run_bytes(request))
         return BytesCommandOutcome(
-            program=request.program,
-            argv=tuple(result.argv),
-            cwd=request.cwd,
-            environment_keys=tuple(sorted(request.environment or {})),
-            timeout_seconds=request.timeout_seconds,
-            exit_code=result.exit_code,
+            **_outcome_common(request, result),
             stdout=result.stdout or b"",
             stderr=result.stderr or b"",
-            duration_seconds=float(result.duration),
-            resolved_path=result.resolved_path,
         )
 
     def _run_text(self, request: CommandRequest) -> CapturedResult | CommandResult:
@@ -215,8 +222,25 @@ class CuprumCommandRunner:
         try:
             builder = sh.make(Program(request.program), catalogue=self._catalogue)
         except UnknownProgramError as exc:
-            raise UnapprovedProgramError(request.program) from exc
+            error = UnapprovedProgramError(request.program).attach_request(request)
+            raise error from exc
         return builder(*request.argv)
+
+
+def _outcome_common(
+    request: CommandRequest, result: CommandResult | BytesCommandResult
+) -> _OutcomeCommon:
+    """Return the outcome fields shared by Cuprum text and byte results."""
+    return {
+        "program": request.program,
+        "argv": tuple(result.argv),
+        "cwd": request.cwd,
+        "environment_keys": tuple(sorted(request.environment or {})),
+        "timeout_seconds": request.timeout_seconds,
+        "exit_code": result.exit_code,
+        "duration_seconds": float(result.duration),
+        "resolved_path": result.resolved_path,
+    }
 
 
 def _require_explicit_timeout(request: CommandRequest) -> None:
@@ -233,9 +257,76 @@ def _require_explicit_timeout(request: CommandRequest) -> None:
     # first: a caller that omitted the deadline must still receive the
     # documented domain error, not a raw TypeError from the guard itself.
     if timeout is None:
-        raise InvalidCommandRequestError(request.program, timeout)
+        error = InvalidCommandRequestError(request.program, timeout)
+        raise error.attach_request(request)
     if not math.isfinite(timeout) or timeout <= 0:
-        raise InvalidCommandRequestError(request.program, timeout)
+        error = InvalidCommandRequestError(request.program, timeout)
+        raise error.attach_request(request)
+
+
+def _run_command[ResultT](
+    request: CommandRequest, command: cabc.Callable[[], ResultT]
+) -> ResultT:
+    """Run ``command``, rejecting calls made inside a running event loop."""
+    try:
+        return command()
+    except RunningEventLoopError as exc:
+        error = CommandRunnerContextError(request.program).attach_request(request)
+        raise error from exc
+
+
+def _timeout_error(request: CommandRequest, exc: TimeoutExpired) -> CommandTimeoutError:
+    """Build the domain timeout error for a Cuprum timeout."""
+    return CommandTimeoutError(
+        request.program,
+        request.timeout_seconds,
+        stdout=_as_text(exc.output),
+        stderr=_as_text(exc.stderr),
+    ).attach_request(request)
+
+
+def _is_working_directory_failure(request: CommandRequest, exc: OSError) -> bool:
+    """Return whether a start failure belongs to the request's working directory.
+
+    Python reports a failed ``chdir`` with the directory as the exception
+    filename, while a missing or non-executable program is reported under the
+    program's name. The filename check keeps an inaccessible working directory
+    from being misreported as an unusable executable.
+    """
+    if request.cwd is None:
+        return False
+    cwd = str(request.cwd)
+    if exc.filename == cwd:
+        return True
+    # A relative cwd may be reported verbatim, and a resolved absolute path may
+    # be reported instead; neither changes which path the request named.
+    return exc.filename is not None and (
+        str(exc.filename) == cwd or str(request.cwd.resolve()) == str(exc.filename)
+    )
+
+
+def _is_unusable_executable(exc: OSError) -> bool:
+    """Return whether an OS failure means the approved program cannot execute."""
+    if isinstance(exc, PermissionError):
+        return True
+    if isinstance(exc, FileNotFoundError):
+        return True
+    return exc.errno == errno.ENOEXEC
+
+
+def _start_error(
+    request: CommandRequest, exc: OSError
+) -> CommandSpawnError | ExecutableNotFoundError:
+    """Translate an OS start failure into the domain's structural error."""
+    if _is_working_directory_failure(request, exc):
+        return CommandSpawnError(
+            request.program, exc.strerror or str(exc)
+        ).attach_request(request)
+    if _is_unusable_executable(exc):
+        return ExecutableNotFoundError(request.program).attach_request(request)
+    return CommandSpawnError(request.program, exc.strerror or str(exc)).attach_request(
+        request
+    )
 
 
 def _translate_failures[ResultT](
@@ -243,23 +334,11 @@ def _translate_failures[ResultT](
 ) -> ResultT:
     """Run ``command``, translating Cuprum failures into domain errors."""
     try:
-        return command()
+        return _run_command(request, command)
     except TimeoutExpired as exc:
-        raise CommandTimeoutError(
-            request.program,
-            request.timeout_seconds,
-            stdout=_as_text(exc.output),
-            stderr=_as_text(exc.stderr),
-        ) from exc
-    except FileNotFoundError as exc:
-        # Python reports a failed `cwd` change with that directory as the
-        # exception filename, so a missing working directory must not be
-        # reported as a missing executable.
-        if request.cwd is not None and exc.filename == str(request.cwd):
-            raise CommandSpawnError(request.program, exc.strerror or str(exc)) from exc
-        raise ExecutableNotFoundError(request.program) from exc
+        raise _timeout_error(request, exc) from exc
     except OSError as exc:
-        raise CommandSpawnError(request.program, exc.strerror or str(exc)) from exc
+        raise _start_error(request, exc) from exc
 
 
 def _as_text(value: str | bytes | None) -> str | None:

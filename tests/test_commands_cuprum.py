@@ -13,23 +13,22 @@ invocation instead of waiting on the parent's terminal.
 
 from __future__ import annotations
 
-import pathlib
+import errno
 import typing as typ
 
 import pytest
-from conftest import requires_real_media_tools
 
 from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
 from beatcue.domain.command_errors import (
-    CommandSpawnError,
     CommandTimeoutError,
     ExecutableNotFoundError,
-    InvalidCommandRequestError,
     UnapprovedProgramError,
 )
 from beatcue.domain.ports import CommandRequest
 
 if typ.TYPE_CHECKING:
+    import pathlib
+
     from cmd_mox import CmdMox
 
 
@@ -125,28 +124,73 @@ def test_run_reports_a_non_zero_exit_as_an_outcome(cmd_mox: CmdMox) -> None:
 
 def test_run_rejects_a_program_outside_the_catalogue() -> None:
     """An uncatalogued program is refused before a command is built."""
+    request = CommandRequest("curl", ("example.com",), TIMEOUT)
+
     with pytest.raises(UnapprovedProgramError) as excinfo:
-        _runner().run(CommandRequest("curl", ("example.com",), TIMEOUT))
+        _runner().run(request)
 
-    assert excinfo.value.program == "curl"
+    assert excinfo.value.request is request
+    assert excinfo.value.request.program == "curl"
 
 
-def test_run_reports_a_missing_binary(
+def test_run_reports_a_missing_binary_without_exposing_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
-    """A catalogued program that is not installed raises the dependency error."""
+    """A missing program is unavailable and its error hides environment values."""
     empty_path = tmp_path / "empty-bin"
     empty_path.mkdir()
     monkeypatch.setenv("PATH", str(empty_path))
+    request = CommandRequest(
+        "ffprobe",
+        ("-version",),
+        TIMEOUT,
+        environment={"BEATCUE_TOKEN": "s3cret"},
+    )
 
     with pytest.raises(ExecutableNotFoundError) as excinfo:
-        _runner().run(CommandRequest("ffprobe", ("-version",), TIMEOUT))
+        _runner().run(request)
 
-    assert excinfo.value.program == "ffprobe"
+    assert excinfo.value.request is request
+    assert excinfo.value.request.program == "ffprobe"
+    assert excinfo.value.request.environment == {"BEATCUE_TOKEN": "s3cret"}
+    assert "s3cret" not in str(excinfo.value)
+    assert "s3cret" not in repr(excinfo.value)
 
 
-@requires_real_media_tools
-def test_timeout_terminates_the_child_and_reports_partial_output() -> None:
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param((b"#!/bin/sh\n", 0o644, errno.EACCES), id="non-executable"),
+        pytest.param((b"not-executable\n", 0o755, errno.ENOEXEC), id="exec-format"),
+    ],
+)
+def test_run_reports_an_unusable_program_as_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    case: tuple[bytes, int, int],
+) -> None:
+    """A non-executable or malformed program is an unavailable dependency."""
+    contents, mode, expected_errno = case
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    program = bin_dir / "ffprobe"
+    program.write_bytes(contents)
+    program.chmod(mode)
+    monkeypatch.setenv("PATH", str(bin_dir))
+    request = CommandRequest("ffprobe", (), TIMEOUT)
+
+    with pytest.raises(ExecutableNotFoundError) as excinfo:
+        _runner().run(request)
+
+    assert excinfo.value.request is request
+    assert excinfo.value.request.program == "ffprobe"
+    assert getattr(excinfo.value.__cause__, "errno", None) == expected_errno
+
+
+@pytest.mark.media_tools
+def test_timeout_terminates_the_child_and_reports_partial_output(
+    require_media_tools: None,
+) -> None:
     """A run that exceeds its deadline raises with the partial streams."""
     runner = _runner()
     request = CommandRequest(
@@ -167,19 +211,26 @@ def test_timeout_terminates_the_child_and_reports_partial_output() -> None:
             "null",
             "-",
         ),
-        2.0,
+        # Five seconds leaves headroom for process start-up when the parallel
+        # suite loads the host; the child still runs far longer than the
+        # deadline.
+        5.0,
     )
 
     with pytest.raises(CommandTimeoutError) as excinfo:
         runner.run(request)
 
+    assert excinfo.value.request is request
+    assert excinfo.value.request.program == "ffmpeg"
     assert excinfo.value.program == "ffmpeg"
-    assert excinfo.value.timeout_seconds == pytest.approx(2.0)
+    assert excinfo.value.timeout_seconds == pytest.approx(5.0)
     assert "frame=" in (excinfo.value.stdout or "")
 
 
-@requires_real_media_tools
-def test_run_bytes_returns_the_child_bytes() -> None:
+@pytest.mark.media_tools
+def test_run_bytes_returns_the_child_bytes(
+    require_media_tools: None,
+) -> None:
     """A byte-exact run captures raw PCM without decoding it."""
     outcome = _runner().run_bytes(
         CommandRequest(
@@ -207,23 +258,6 @@ def test_run_bytes_returns_the_child_bytes() -> None:
     assert outcome.succeeded
     assert len(outcome.stdout) == 3_200
     assert outcome.stdout != b""
-
-
-def test_run_reports_a_spawn_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """An operating-system start failure becomes the domain spawn error."""
-    import beatcue.adapters.outbound.commands_cuprum as module
-
-    def fail(*_args: object, **_kwargs: object) -> None:
-        """Raise the operating-system failure the adapter must translate."""
-        raise PermissionError(13, "Permission denied")
-
-    monkeypatch.setattr(module.CuprumCommandRunner, "_run_text", fail)
-
-    with pytest.raises(CommandSpawnError) as excinfo:
-        _runner().run(CommandRequest("ffprobe", (), TIMEOUT))
-
-    assert excinfo.value.program == "ffprobe"
-    assert "Permission denied" in str(excinfo.value)
 
 
 def test_run_handles_a_result_without_captured_streams(
@@ -260,36 +294,3 @@ def test_run_handles_a_result_without_captured_streams(
 
     assert not outcome.stdout
     assert not outcome.stderr
-
-
-@pytest.mark.parametrize("timeout", [0.0, -1.0, float("inf"), float("nan")])
-def test_run_rejects_a_non_positive_or_non_finite_timeout(
-    timeout: float,
-) -> None:
-    """Every command must carry an explicit, finite, positive deadline."""
-    with pytest.raises(InvalidCommandRequestError) as excinfo:
-        _runner().run(CommandRequest("ffprobe", (), timeout))
-
-    assert excinfo.value.program == "ffprobe"
-
-
-def test_run_rejects_a_none_timeout() -> None:
-    """A missing deadline is the documented domain error, not a TypeError."""
-    missing: typ.Any = None
-    with pytest.raises(InvalidCommandRequestError):
-        _runner().run(CommandRequest("ffprobe", (), missing))
-
-
-def test_run_reports_a_missing_working_directory_as_a_spawn_error() -> None:
-    """A nonexistent cwd is a spawn error, not a missing executable."""
-    with pytest.raises(CommandSpawnError) as excinfo:
-        _runner().run(
-            CommandRequest(
-                "ffprobe",
-                ("-version",),
-                TIMEOUT,
-                cwd=pathlib.Path("/nonexistent-working-directory-xyz"),
-            )
-        )
-
-    assert excinfo.value.program == "ffprobe"

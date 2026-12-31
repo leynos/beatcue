@@ -477,6 +477,9 @@ enable = [
 [tool.pytest.ini_options]
 # Tests automatically killed after seconds elapsed
 timeout = 30
+markers = [
+    "media_tools: requires the real ffprobe and ffmpeg executables",
+]
 
 # Coverage is measured by the shared `generate-coverage` action, which runs
 # slipcover with `--source ./beatcue --branch`. `exclude-also` is additive to
@@ -555,3 +558,35 @@ module = [
 ]
 reason = "Module-private helpers of the port adapters and the composition root. They are reached only from the protocol methods above, which the reference graph does not traverse into because no real caller exists yet, so each reads as unreferenced. Removed when roadmap 1.3.1 adds a caller."
 
+[[tool.skylos.dead_code.entrypoints]]
+type = "function"
+name = [
+    "_outcome_common",
+    "_run_command",
+    "_timeout_error",
+    "_is_working_directory_failure",
+    "_is_unusable_executable",
+    "_start_error",
+]
+module = ["beatcue.adapters.outbound.commands_cuprum"]
+reason = "Module-private helpers called from the CuprumCommandRunner protocol methods and _translate_failures. The reference graph does not traverse into the protocol methods, and suppressing a configured entrypoint does not mark its callees reachable, so these still read as unreferenced. Removed when roadmap 1.3.1 adds a caller."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "class"
+name = ["_OutcomeCommon"]
+module = ["beatcue.adapters.outbound.commands_cuprum"]
+reason = "TypedDict return type of _outcome_common, unpacked into CommandOutcome and BytesCommandOutcome; the reference graph does not count annotation-only type usage."
+
+[[tool.skylos.dead_code.entrypoints]]
+type = "function"
+name = [
+    "_is_provenance_value",
+    "_bounds_are_finite",
+    "_bounds_are_non_negative",
+    "_validate_time_bounds",
+    "_is_finite_number",
+    "_validate_cue_identity",
+    "_validate_confidence",
+]
+module = ["beatcue.domain.cues"]
+reason = "Validators reached from frozen-dataclass __post_init__ methods or passed by reference into _normalise_names; the reference graph does not traverse generated dataclass constructors or callback-valued arguments."
