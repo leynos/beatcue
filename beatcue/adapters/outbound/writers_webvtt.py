@@ -4,18 +4,19 @@ The writer renders the whole document in memory, writes it to a temporary file
 beside the target, and publishes it atomically. Without overwrite permission it
 hard-links the temporary file into place, so an existing target is never
 replaced; with overwrite permission it renames the temporary file over the
-target.
+target. Publication is the commit point: cleanup of the temporary name is
+best-effort, and a cleanup failure cannot undo or mask publication.
 """
 
 from __future__ import annotations
 
-import contextlib
 import json
 import math
 import os
 import pathlib
 import tempfile
 import typing as typ
+import warnings
 from fractions import Fraction
 
 from beatcue.domain.errors import (
@@ -71,6 +72,13 @@ class WebVttCueWriter:
             If the target exists and overwriting is not allowed.
         OutputError
             If the rendered document cannot be published atomically.
+
+        Notes
+        -----
+        Publication is the commit point. A failure to remove the temporary
+        file after publication emits a ``RuntimeWarning`` and leaves the
+        published target in place. If publication fails, a cleanup failure
+        is recorded as a note and the original publication error is raised.
         """
         rendered = self._render(result).encode("utf-8")
         parent = target.path.parent
@@ -80,8 +88,10 @@ class WebVttCueWriter:
         temporary = _write_temporary(parent, target.path.name, rendered)
         try:
             _publish(temporary, target)
-        finally:
-            _discard(temporary)
+        except BaseException as exc:
+            _discard_after_failure(temporary, exc)
+            raise
+        _discard_after_publication(temporary, target.path)
         return WriteResult(path=target.path, cue_count=len(result.cues))
 
 
@@ -243,8 +253,8 @@ def _write_temporary(parent: pathlib.Path, name: str, data: bytes) -> pathlib.Pa
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-    except BaseException:
-        _discard(path)
+    except BaseException as exc:
+        _discard_after_failure(path, exc)
         raise
     return path
 
@@ -265,5 +275,28 @@ def _publish(temporary: pathlib.Path, target: OutputTarget) -> None:
 
 def _discard(path: pathlib.Path) -> None:
     """Remove a temporary file, ignoring an already-absent file."""
-    with contextlib.suppress(FileNotFoundError):
-        path.unlink()
+    path.unlink(missing_ok=True)
+
+
+def _discard_after_failure(temporary: pathlib.Path, error: BaseException) -> None:
+    """Remove ``temporary`` without replacing the original ``error``."""
+    try:
+        _discard(temporary)
+    except OSError as cleanup_error:
+        error.add_note(f"could not remove temporary file {temporary}: {cleanup_error}")
+
+
+def _discard_after_publication(temporary: pathlib.Path, target: pathlib.Path) -> None:
+    """Remove the temporary link after publication, warning on failure.
+
+    The target already holds the complete document, so a cleanup failure
+    must not turn the write into an error. The warning names the leftover
+    temporary file so it can be removed manually.
+    """
+    try:
+        _discard(temporary)
+    except OSError as exc:
+        msg = (
+            f"published {target} but could not remove temporary file {temporary}: {exc}"
+        )
+        warnings.warn(msg, RuntimeWarning, stacklevel=3)

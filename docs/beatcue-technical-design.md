@@ -1143,8 +1143,9 @@ Security rules:
 - Delivery adapters write files atomically and reject unsupported URI schemes.
   File delivery writes to a temporary file in the destination directory,
   flushes the file, and then replaces the target path with an atomic rename.
-  Failed writes remove the temporary file and leave any existing target
-  unchanged.
+  Publication is the commit point: failed writes remove the temporary file and
+  leave any existing target unchanged, and a cleanup failure after publication
+  warns rather than turning a committed write into an error.
 
 ## 20. Implementation phases
 

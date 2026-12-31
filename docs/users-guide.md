@@ -40,7 +40,9 @@ video analysis yet.
 An internal walking skeleton now proves video probing, single-frame sampling,
 and WebVTT writing through the package's boundaries. No user command is
 available for it yet; the planned commands will need `ffprobe` and `ffmpeg` on
-`PATH`.
+`PATH`. WebVTT publication is atomic: publication is the commit point, and a
+failure to remove the temporary file after publication warns without undoing
+the published output.
 
 ## Optional dependency groups
 

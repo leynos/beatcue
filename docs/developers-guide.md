@@ -270,7 +270,10 @@ Adapter layout:
 - `beatcue/adapters/outbound/writers_webvtt.py` renders one WebVTT document in
   memory, including the blank line after the `WEBVTT` signature required by the
   WebVTT file-body grammar, and publishes it atomically through a temporary
-  file.
+  file. Publication is the commit point; temporary-file cleanup is best-effort,
+  so a post-publication cleanup failure emits a `RuntimeWarning` and leaves the
+  published target in place, while a pre-publication cleanup failure adds a
+  note to the original publication error without masking it.
 - `beatcue/config/compose.py` is the composition root that wires them,
   including `build_walking_skeleton`, which builds one shared runner allowed
   exactly `{"ffprobe", "ffmpeg"}` and raises `DependencyUnavailableError` when

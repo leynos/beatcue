@@ -168,12 +168,12 @@ Comparison base: `9f219c8` (merge base with `main` at planning time). ExecPlan
 files under `docs/execplans/` are excluded from every count, including this
 file.
 
-After the branch was rebased onto the updated `origin/main`, the live
-branch-owned base became `06ceb6c`. The two bases answer different questions:
+After the branch was rebased onto `origin/main`, the live branch-owned base is
+the remote target `bd42cf7`. The two bases answer different questions:
 `9f219c8` includes every change merged into `main` after planning, so its diff
-is not branch-owned; `06ceb6c` isolates this branch's actual changes. The
+is not branch-owned; the live target isolates this branch's actual changes. The
 historical limits below remain the plan's approved budgets. The measured
-branch-owned overrun against `06ceb6c` is recorded and escalated in
+branch-owned overrun against the live target is recorded and escalated in
 `Outcomes & retrospective` and D19 rather than silently absorbed into the
 budgets.
 
@@ -241,10 +241,10 @@ git diff --stat 9f219c8 -- uv.lock
 git diff --name-only 9f219c8 -- . ':(exclude)docs/execplans' | wc -l
 
 # Branch-owned counts against the live rebase base:
-git diff --numstat 06ceb6c -- beatcue | awk '{a+=$1; d+=$2} END {print a-d}'
-git diff --numstat 06ceb6c -- tests ':(exclude)tests/__snapshots__' \
+git diff --numstat bd42cf7 -- beatcue | awk '{a+=$1; d+=$2} END {print a-d}'
+git diff --numstat bd42cf7 -- tests ':(exclude)tests/__snapshots__' \
   ':(exclude)tests/fixtures/ffprobe' | awk '{a+=$1; d+=$2} END {print a-d}'
-git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
+git diff --name-only bd42cf7 -- . ':(exclude)docs/execplans' | wc -l
 ```
 
 ## Risks
@@ -380,6 +380,12 @@ git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
   cue construction widens a sub-ulp frame period so `start < end` whenever the
   frame lies inside the media. Local gates pass: 358 passed, 1 skipped; seven
   `media_tools` tests passed, zero skipped.
+- [x] (2026-12-19) CodeRabbit assessment repair for `4f2afb2` (D23) and rebase
+  onto `origin/main` at `bd42cf7`: made publication the writer commit point so
+  post-publication cleanup warns without failing the write and pre-publication
+  cleanup preserves the original error; refreshed branch-owned tolerance counts
+  and hosted/local evidence references. Local gates pass: 360 passed, 1
+  skipped; all seven `media_tools` tests pass.
 
 ## Surprises & discoveries
 
@@ -534,6 +540,16 @@ git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
   with a focused regression test, including a real-binary-adjacent subprocess
   check for the tier switch and a Hypothesis boundary test for cue ranges.
 
+- Observation (2026-12-19): a writer cleanup failure after publication turned
+  a committed write into an error even though the target held the complete
+  document, and a cleanup failure before publication could mask the original
+  error. D23 makes publication the commit point: post-publication cleanup warns
+  and leaves the published target, while pre-publication cleanup adds a note to
+  the original error. The branch was also rebased onto `origin/main` at
+  `bd42cf7`; the branch-owned diff is 50 non-ExecPlan files, +1,921 production
+  lines, +3,259 test lines, +68 configuration lines, and +361 documentation
+  lines, and the overrun remains escalated in D19.
+
 ## Decision log
 
 - D1. Decision: add a domain-owned `CommandRunner` port and a single
@@ -665,13 +681,17 @@ git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
   then publishes it with `os.link(temporary, target)` when overwriting is not
   allowed (atomic, refuses an existing target; `FileExistsError` becomes
   `OutputExistsError`) or `os.replace(temporary, target)` when
-  `OutputTarget.overwrite` is true. The temporary file is unlinked in a
-  `finally` block. Text is UTF-8 with LF line endings. Rationale: design §18
-  ("Output path exists → writer refuses to overwrite unless `--force`"); the
-  first draft's exclusive-create mode could leave a partial file after a disk
-  error, after which every retry would fail with `OutputExistsError` (panel
-  finding, Doggylump). Date/Author: 2026-11-17, planning agent; revised after
-  panel review.
+  `OutputTarget.overwrite` is true. Publication is the commit point: cleanup of
+  the temporary name is best-effort, and a cleanup failure cannot undo or mask
+  publication. A failure to remove the temporary file before publication adds a
+  note to the original error without replacing it; a failure after publication
+  emits a `RuntimeWarning` and leaves the published target in place. Text is
+  UTF-8 with LF line endings. Rationale: design §18 ("Output path exists →
+  writer refuses to overwrite unless `--force`"); the first draft's
+  exclusive-create mode could leave a partial file after a disk error, after
+  which every retry would fail with `OutputExistsError` (panel finding,
+  Doggylump). Date/Author: 2026-11-17, planning agent; revised after panel
+  review and the 2026-12-19 assessment repair (D23).
 
 - D11. Decision: record decisions D1, D2, D4, D5, D6, D12, and the skeleton's
   lifecycle in ADR 0011, "Walking-skeleton subprocess boundary and media-tools
@@ -758,17 +778,18 @@ git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
 
 - D19. Decision (2026-12-18, implementation; revised after assessments): record
   the tolerance overrun accurately and escalate it rather than compress tests
-  artificially or rewrite the approved budgets. Against live base `06ceb6c` the
-  branch-owned diff is 48 non-ExecPlan files (limit 44), +1,888 production
-  lines (limit 950), +3,142 test lines (limit 1,600), +49 configuration lines
-  (limit 90), and +355 documentation lines (limit 550). The 77-file diff
+  artificially or rewrite the approved budgets. Against live target `bd42cf7`
+  the branch-owned diff is 50 non-ExecPlan files (limit 44), +1,921 production
+  lines (limit 950), +3,259 test lines (limit 1,600), +68 configuration lines
+  (limit 90), and +361 documentation lines (limit 550). The 77-file diff
   against planning base `9f219c8` includes later `main` commits and is
   main-inclusive, not branch-owned. **Escalation:** the file, production, and
   test overruns require user acceptance or a scope decision; this entry by the
   implementation agent is not user acceptance. Owner: user. Next action: accept
   the revised tolerances or direct a reduction; work continues under the user's
   explicit instruction to complete the implementation and merge. Date/Author:
-  2026-12-18, implementation agent; counts updated 2026-12-19.
+  2026-12-18, implementation agent; counts updated 2026-12-19 after the rebase
+  onto `bd42cf7`.
 
 - D20. Decision (2026-12-18, assessment repair): apply the CodeRabbit
   ExecPlan-assessment corrections: emit the required blank line after the WebVTT
@@ -812,21 +833,34 @@ git diff --name-only 06ceb6c -- . ':(exclude)docs/execplans' | wc -l
   overrun decision in D19 remains with the user. Date/Author: 2026-12-19,
   implementation agent.
 
+- D23. Decision (2026-12-19, assessment repair): treat publication as the
+  commit point in `WebVttCueWriter.write`. Remove the temporary name in a
+  post-publication cleanup step that emits a `RuntimeWarning` on failure while
+  leaving the published target in place; when publication fails, record a
+  cleanup failure as a note on the original error instead of replacing it.
+  Update `L-writer-atomic`, D10, design §19, the developers' guide, and tests
+  `tests/test_writers_webvtt_cleanup.py` to pin the semantics. Rationale: the
+  fourth ExecPlan assessment found that a cleanup failure after a successful
+  publish made `write` raise and left a leftover temporary file, and a cleanup
+  failure before publication could mask the publication error. Date/Author:
+  2026-12-19, implementation agent.
+
 ## Outcomes & retrospective
 
 Implemented on 2026-12-18, with assessment repairs on 2026-12-19, on branch
-`1-3-1-real-io-walking-skeleton`, rebased onto `06ceb6c`.
+`1-3-1-real-io-walking-skeleton`, rebased onto `origin/main` at `bd42cf7`.
 
 - Local validation: `make check-fmt`, `make typecheck`, `make lint`, and
-  `make test` pass (`358 passed, 1 skipped`; the skip is
+  `make test` pass (`360 passed, 1 skipped`; the skip is
   `test_real_media_tools_are_available_in_ci` outside CI). `make test-media`
   passes on the host with FFmpeg 7.1.5: seven `media_tools` tests passed (two
   real-tool BDD scenarios, real stream-selection, rotated-video dimensions,
   exact-cap exhaustion checks, and the runner timeout/byte-capture tests), zero
-  skipped. `mbake validate Makefile` passes; workflow contract tests pass. The
-  media-tools negative control with `ffprobe`/`ffmpeg` hidden from `PATH` fails
-  under `BEATCUE_REQUIRE_MEDIA_TOOLS=1` (1 error), skips permissively (1
-  skipped), and fails an invalid switch instead of skipping.
+  skipped. `make markdownlint`, `make nixie`, and `mbake validate Makefile`
+  pass; workflow contract tests pass. The media-tools negative control with
+  `ffprobe`/`ffmpeg` hidden from `PATH` fails under
+  `BEATCUE_REQUIRE_MEDIA_TOOLS=1` (1 error), skips permissively (1 skipped),
+  and fails an invalid switch instead of skipping.
 - Behaviour: the walking skeleton probes with the expanded `ffprobe` query
   preserving `format_name`, `codec_name`, and `sample_rate_hz`, rejects
   unusable video metadata at the probe boundary, exposes probe `source`,
@@ -844,18 +878,18 @@ Implemented on 2026-12-18, with assessment repairs on 2026-12-19, on branch
   case, `ChannelMeans`/`channel_means`, `media_tools` helpers, and the
   provisional `CueKind.KEYFRAME` are proof-only and must be revisited or
   deleted as recorded in ADR 0011.
-- Host counts (branch-owned diff against `06ceb6c`, including untracked files,
-  excluding snapshots and fixture JSON from line counts): 48 non-ExecPlan files
-  against the 44-file limit; production `beatcue/` net +1,888 lines across 13
-  files; tests net +3,142 lines across 23 test paths (20 counted files);
-  configuration +49 lines across 3 files; documentation +355 lines across 7
-  files plus this plan. Against planning base `9f219c8` the diff is 77 files
-  and includes later `main` changes, so it is not branch-owned. Snapshots:
-  `tests/__snapshots__/test_writers_webvtt.ambr` and
+- Host counts (branch-owned diff against live target `bd42cf7`, including
+  untracked files, excluding snapshots, fixture JSON, and this plan from line
+  counts): 50 non-ExecPlan files against the 44-file limit; production
+  `beatcue/` net +1,921 lines across 13 files; tests net +3,259 lines across 22
+  test paths (22 counted files); configuration +68 lines across 3 files;
+  documentation +361 lines across 7 files. Against planning base `9f219c8` the
+  diff is 77 files and includes later `main` changes, so it is not
+  branch-owned. Snapshots: `tests/__snapshots__/test_writers_webvtt.ambr` and
   `tests/__snapshots__/test_walking_skeleton_bdd.ambr`.
 - Deviations: D5 self-reference not added (already covered by `main`'s
   `.deps` and dev pin); D6 uses Cuprum 0.2 native timeout/cancellation and
-  running-loop translation; D17–D22 record the rebase adaptation, tolerance
+  running-loop translation; D17–D23 record the rebase adaptation, tolerance
   overrun escalation (user decision pending on the overrun), and assessment
   repairs. The `FORCE_COLOR` hazard remains in vendored `scripts/uv_gate.py`
   (gates use `env -u FORCE_COLOR`); it was not patched locally.
@@ -869,9 +903,10 @@ Implemented on 2026-12-18, with assessment repairs on 2026-12-19, on branch
 - Hosted CI on candidate `9ce8307`: run
   <https://github.com/leynos/beatcue/actions/runs/50399330932> passed both
   `lint-test` and `walking-skeleton`; candidate `c707d8a` passed both jobs in
-  run `50406108132`. The 2026-12-19 assessment-repair candidate's hosted CI and
-  review equilibrium are tracked in PR #142 by `pr-babysitting`; the local
-  gates above are current for this revision.
+  run `50406108132`; candidate `4f2afb2` passed `lint-test` and
+  `walking-skeleton` in run `50418267788`. The 2026-12-19 assessment-repair
+  candidate's hosted CI and review equilibrium are tracked in PR #142 by
+  `pr-babysitting`; the local gates above are current for this revision.
 
 ## Context and orientation
 
@@ -1172,9 +1207,12 @@ family (§14: `4` means dependency).
   missing executable, a disallowed program, a timeout, and a running event loop
   to the four corresponding errors, and returns a `CommandOutcome` (never
   raises) for non-zero exits.
-- `L-writer-atomic` (REQ-failures): after any failed `write`, the target is
-  either absent or byte-identical to its previous content, and no temporary
-  file remains in the directory.
+- `L-writer-atomic` (REQ-failures): publication is the commit point. After any
+  failed `write`, the target is either absent or byte-identical to its previous
+  content, and cleanup is attempted without replacing the original error. After
+  successful publication, target content is complete and unchanged; a cleanup
+  failure emits a `RuntimeWarning` and leaves the temporary file for manual
+  removal.
 - `L-composition` (REQ-boundaries, REQ-capability): `build_walking_skeleton`
   returns a service whose probe and sampler share one runner allowed exactly
   `{"ffprobe", "ffmpeg"}`, and raises `DependencyUnavailableError` when Cuprum
@@ -1331,9 +1369,11 @@ family (§14: `4` means dependency).
   `OutputExistsError`); existing target with overwrite (replaced); a write
   failure injected by monkeypatching the module's `os.link` to raise
   `OSError(errno.ENOSPC, …)` (target absent, no temporary file left). Artefact:
-  `tests/test_writers_webvtt.py`. Non-vacuity: the failure test lists the
-  directory and asserts it is empty, which an implementation without the
-  `finally` clean-up fails.
+  `tests/test_writers_webvtt.py` and `tests/test_writers_webvtt_cleanup.py`.
+  Non-vacuity: the failure test lists the directory and asserts it is empty,
+  and the cleanup tests inject both `os.link` and `pathlib.Path.unlink`
+  failures to prove the original publication error is preserved and a
+  post-publication cleanup failure warns while keeping the published target.
 
 - Obligation: `L-composition`.
   Method: pytest checks of the built service's adapter types and shared runner
@@ -1859,7 +1899,7 @@ Behavioural acceptance:
   starts with `WEBVTT`, then a blank line and `NOTE Generated by BeatCue`,
   contains one cue `00:00:00.000 --> 00:00:00.250`, and its payload's `mean_r`,
   `mean_g`, and `mean_b` are within 12 of 51, 102, and 204.
-- On the implementation host (FFmpeg 7.1.5), `make test` passes with 358 passed
+- On the implementation host (FFmpeg 7.1.5), `make test` passes with 360 passed
   and 1 skipped (`test_real_media_tools_are_available_in_ci` outside CI), and
   `make test-media` reports seven passed and zero skipped.
 - With `ffprobe` and `ffmpeg` hidden from `PATH`,
@@ -2042,7 +2082,9 @@ in `make test` unless stated otherwise.
   `max_samples=10`; the reassessment bound it and all real-process adapter
   constructors plus fixture generation at 10 s.
 - `L-writer-atomic`: new-target, no-overwrite, overwrite, ENOSPC-cleanup, and
-  link-race tests all passed, with directory emptiness asserted on failures.
+  link-race tests all passed, with directory emptiness asserted on failures;
+  the post-publication cleanup warning and pre-publication original-error
+  preservation tests also passed.
 - `L-composition`: adapter types, shared runner allowlist, timeout propagation,
   and missing-Cuprum capability tests passed; the shimmed BDD scenario also
   passed.
@@ -2065,7 +2107,7 @@ in `make test` unless stated otherwise.
   `test_real_tools_build_a_one_cue_webvtt_file`,
   `test_non_media_file_is_rejected_by_the_real_probe`,
   `test_timeout_terminates_the_child_and_reports_partial_output`, and
-  `test_run_bytes_returns_the_child_bytes`); `make test` passed 358 tests with
+  `test_run_bytes_returns_the_child_bytes`); `make test` passed 360 tests with
   1 CI-guard skip.
 
 Expert-panel review (2026-11-17): Pandalump and Telefono (structure and
@@ -2376,6 +2418,11 @@ File inventory (39 files; the limit in `Tolerances` is 44):
   preserved an LF pixel byte after a CR PPM separator while accepting CRLF
   headers; validated the media-tools switch before skips; and widened rounded
   zero-length cue spans; updated ADR 0011 and the developers' guide.
+- 2026-12-19: ExecPlan assessment repair (D23) and rebase onto `origin/main` at
+  `bd42cf7`. Made WebVTT publication the commit point with warning-based
+  post-publication cleanup and original-error preservation before publication;
+  updated the design, developers' guide, plan obligations, and branch-owned
+  tolerance counts against `bd42cf7`.
 - 2026-11-17: expert-panel revision. Fixed the lost `\u003e` escape text
   (D9); compacted the domain to four modules and generated the fixture at test
   time (D13), lowering the file inventory from about 56 to 39 and the
