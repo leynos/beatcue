@@ -475,11 +475,11 @@ invocation, the configuration checks and the exception editor; this repository
 keeps only the policy: `[tool.df12_skylos]` (the production roots and the
 interpreter) and `[tool.skylos]`. The gate is strict and production-only, so
 test references cannot keep production symbols live. CI runs the same check
-through the shared-actions `df12-skylos` action. Treat a finding as genuine
-dead code until a runtime caller is verified, then remove it. For an implicit
-runtime caller, first model the boundary with a typed
-`[[tool.skylos.dead_code.entrypoints]]` rule. Only when that cannot model the
-boundary, record the named exception and its verified caller:
+through `make lint`. Treat a finding as genuine dead code until a runtime
+caller is verified, then remove it. For an implicit runtime caller, first model
+the boundary with a typed `[[tool.skylos.dead_code.entrypoints]]` rule. Only
+when that cannot model the boundary, record the named exception and its
+verified caller:
 
 ```bash
 make skylos-allow SYMBOL=registered_handler \\
