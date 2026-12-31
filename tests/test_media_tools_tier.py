@@ -152,7 +152,7 @@ def test_invalid_switch_is_reported_when_a_tool_is_missing(
         "-q",
         "-p",
         "no:cacheprovider",
-        ("tests/test_media_real_process.py::test_real_media_tools_are_available_in_ci"),
+        ("tests/test_media_real_process.py::test_probe_reads_real_media"),
     ]
 
     completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] - fixed argv, no shell

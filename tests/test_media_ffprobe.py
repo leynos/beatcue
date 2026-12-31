@@ -10,6 +10,7 @@ interpret. Real-process behaviour is covered in
 from __future__ import annotations
 
 import json
+import pathlib
 import typing as typ
 
 import pytest
@@ -20,8 +21,6 @@ from beatcue.domain.media import MediaStreamKind
 from beatcue.domain.media_errors import MediaFailure, MediaProbeError
 
 if typ.TYPE_CHECKING:
-    import pathlib
-
     from cmd_mox import CmdMox
 
     from beatcue.domain.ports import CommandRunner
