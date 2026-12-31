@@ -175,6 +175,17 @@ def test_cue_normalises_and_validates_pairs() -> None:
         _cue(features=(("a", 1.0), ("a", 2.0)))
     with pytest.raises(InvalidDomainValueError, match="feature"):
         _cue(features=(("a", math.nan),))
+    with pytest.raises(InvalidDomainValueError, match="non-empty"):
+        _cue(features=(("", 1.0),))
+
+
+def test_cue_rejects_boolean_and_non_numeric_feature_values() -> None:
+    """Feature values must be finite numbers, excluding booleans and strings."""
+    boolean_value = True
+    with pytest.raises(InvalidDomainValueError, match="feature"):
+        _cue(features=(("a", typ.cast("float", boolean_value)),))
+    with pytest.raises(InvalidDomainValueError, match="feature"):
+        _cue(features=(("a", typ.cast("float", "1.0")),))
 
 
 def test_cue_rejects_non_finite_features_and_bad_provenance() -> None:

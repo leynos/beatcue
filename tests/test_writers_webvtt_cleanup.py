@@ -89,3 +89,23 @@ def test_writer_preserves_publication_error_when_cleanup_also_fails(
     assert not target.exists()
     notes = getattr(excinfo.value, "__notes__", [])
     assert any("temporary cleanup failed" in note for note in notes)
+
+
+def test_writer_removes_temporary_file_when_writing_fails(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed temporary write removes its partial file before raising."""
+    target = tmp_path / "cues.vtt"
+
+    def fail_fsync(_descriptor: int) -> None:
+        """Fail while syncing the temporary file."""
+        msg = "sync failed"
+        raise OSError(5, msg)  # EIO on POSIX
+
+    monkeypatch.setattr(writers_webvtt.os, "fsync", fail_fsync)
+
+    with pytest.raises(OSError, match="sync failed"):
+        WebVttCueWriter().write(_result(), OutputTarget(path=target))
+
+    assert not target.exists()
+    assert not list(tmp_path.iterdir())

@@ -16,6 +16,7 @@ from beatcue.adapters.outbound.commands_cuprum import CuprumCommandRunner
 from beatcue.domain.command_errors import (
     CommandRunnerContextError,
     CommandSpawnError,
+    CommandTimeoutError,
     InvalidCommandRequestError,
 )
 from beatcue.domain.ports import CommandRequest
@@ -110,6 +111,61 @@ def test_run_reports_a_missing_working_directory_as_a_spawn_error() -> None:
 
     assert excinfo.value.request is request
     assert excinfo.value.request.program == "ffprobe"
+
+
+def test_run_recognises_a_resolved_working_directory_filename(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A failure naming the resolved cwd stays a spawn error."""
+    import beatcue.adapters.outbound.commands_cuprum as module
+
+    work = tmp_path / "work"
+    work.mkdir()
+    requested = work / ".." / "work"
+    resolved = work.resolve()
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        """Report the working-directory failure under its resolved path."""
+        raise FileNotFoundError(
+            errno.ENOENT, "No such file or directory", str(resolved)
+        )
+
+    monkeypatch.setattr(module.CuprumCommandRunner, "_run_text", fail)
+    request = CommandRequest("ffprobe", (), TIMEOUT, cwd=requested)
+
+    with pytest.raises(CommandSpawnError) as excinfo:
+        _runner().run(request)
+
+    assert excinfo.value.request is request
+    assert excinfo.value.request.program == "ffprobe"
+    assert "No such file or directory" in str(excinfo.value)
+
+
+def test_run_decodes_byte_timeout_streams(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Byte partial output from a timeout is decoded to text for the caller."""
+    import cuprum
+
+    import beatcue.adapters.outbound.commands_cuprum as module
+
+    def fail(*_args: object, **_kwargs: object) -> None:
+        """Raise Cuprum's timeout with byte streams."""
+        raise cuprum.TimeoutExpired(
+            cmd="ffprobe",
+            timeout=TIMEOUT,
+            output=b"partial",
+            stderr=b"warn\xff",
+        )
+
+    monkeypatch.setattr(module.CuprumCommandRunner, "_run_text", fail)
+    request = CommandRequest("ffprobe", (), TIMEOUT)
+
+    with pytest.raises(CommandTimeoutError) as excinfo:
+        _runner().run(request)
+
+    assert excinfo.value.request is request
+    assert excinfo.value.program == "ffprobe"
+    assert excinfo.value.stdout == "partial"
+    assert excinfo.value.stderr == "warn\ufffd"
 
 
 def test_run_translates_a_running_event_loop_refusal() -> None:

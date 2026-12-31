@@ -63,6 +63,10 @@ def _metadata(**overrides: object) -> MediaMetadata:
         ({"width": 0}, "dimensions"),
         ({"height": 0}, "dimensions"),
         ({"width": -1}, "dimensions"),
+        ({"duration_seconds": True}, "duration"),
+        ({"fps": "4"}, "fps"),
+        ({"width": True}, "dimensions"),
+        ({"width": 4.5}, "dimensions"),
     ],
 )
 def test_media_metadata_rejects_invalid_fields(
@@ -159,6 +163,8 @@ def test_media_metadata_from_probed_uses_video_stream_fields() -> None:
                 attached_pic=True,
             ),
         ),
+        (ProbedStream(0, MediaStreamKind.VIDEO, "mpeg4", 1.0, None, 48, None, 4.0),),
+        (ProbedStream(0, MediaStreamKind.VIDEO, "mpeg4", 1.0, 64, None, None, 4.0),),
     ],
 )
 def test_media_metadata_from_probed_rejects_unusable_video(

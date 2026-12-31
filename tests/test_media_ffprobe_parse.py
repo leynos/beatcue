@@ -90,6 +90,29 @@ def test_format_duration_falls_back_to_video_stream_duration() -> None:
     assert probed.duration_seconds == pytest.approx(2.5)
 
 
+def test_invalid_video_stream_duration_falls_through_to_probe_error() -> None:
+    """An unusable fallback duration still becomes a structured probe error."""
+    document = _fixture_document()
+    document["format"]["duration"] = "N/A"
+    document["streams"][0]["duration"] = "0"
+
+    with pytest.raises(MediaProbeError) as excinfo:
+        parse_ffprobe_document(json.dumps(document), pathlib.Path("clip.mp4"))
+
+    assert excinfo.value.failure is MediaFailure.MISSING_DURATION
+
+
+def test_attached_pic_accepts_an_unparseable_disposition_as_absent() -> None:
+    """A malformed attached_pic flag describes no cover art."""
+    document = _fixture_document()
+    document["streams"][0]["disposition"] = {"attached_pic": "not-a-number"}
+
+    probed = parse_ffprobe_document(json.dumps(document), pathlib.Path("clip.mp4"))
+
+    assert probed.video_stream is not None
+    assert not probed.video_stream.attached_pic
+
+
 def test_attached_cover_art_is_ignored_when_selecting_video() -> None:
     """The first non-attached video stream supplies metadata."""
     document = _fixture_document()
@@ -167,7 +190,8 @@ def test_parse_frame_rate_matches_division(numerator: int, denominator: int) -> 
 
 
 @pytest.mark.parametrize(
-    "text", ["", "N/A", "4", "0/1", "-4/1", "4/0", "abc/def", "4/abc"]
+    "text",
+    ["", "N/A", "4", "0/1", "-4/1", "1/-4", "4/0", "abc/def", "4/abc"],
 )
 def test_parse_frame_rate_rejects_invalid_values(text: str) -> None:
     """Malformed, zero, or negative rates raise ValueError."""
