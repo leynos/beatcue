@@ -548,7 +548,7 @@ git diff --name-only bd42cf7 -- . ':(exclude)docs/execplans' | wc -l
   pre-publication cleanup adds a note to the original error. D24 keeps that
   warning non-fatal when warning filters treat `RuntimeWarning` as an error.
   The branch was also rebased onto `origin/main` at `bd42cf7`; the branch-owned
-  diff is 50 non-ExecPlan files, +1,926 production lines, +3,396 test lines,
+  diff is 50 non-ExecPlan files, +1,925 production lines, +3,396 test lines,
   +68 configuration lines, and +363 documentation lines, and the overrun
   remains escalated in D19.
 
@@ -782,7 +782,7 @@ git diff --name-only bd42cf7 -- . ':(exclude)docs/execplans' | wc -l
 - D19. Decision (2026-12-18, implementation; revised after assessments): record
   the tolerance overrun accurately and escalate it rather than compress tests
   artificially or rewrite the approved budgets. Against live target `bd42cf7`
-  the branch-owned diff is 50 non-ExecPlan files (limit 44), +1,926 production
+  the branch-owned diff is 50 non-ExecPlan files (limit 44), +1,925 production
   lines (limit 950), +3,396 test lines (limit 1,600), +68 configuration lines
   (limit 90), and +363 documentation lines (limit 550). The 77-file diff
   against planning base `9f219c8` includes later `main` commits and is
@@ -861,6 +861,14 @@ git diff --name-only bd42cf7 -- . ':(exclude)docs/execplans' | wc -l
   live test-line count had not been updated for the tests-only follow-up.
   Date/Author: 2026-12-31, implementation agent.
 
+- D25. Decision (2026-12-31, assessment repair): correct the branch-owned
+  production count to +1,925 net lines after `git diff --numstat` measured
+  2,192 added and 267 deleted lines against `bd42cf7`; the earlier +1,926 value
+  was an arithmetic slip. The D19 escalation and pending user scope decision
+  are unchanged. Rationale: the sixth ExecPlan assessment on the
+  coverage-follow-up head found the production count inconsistent with the
+  counting command. Date/Author: 2026-12-31, implementation agent.
+
 ## Outcomes & retrospective
 
 Implemented on 2026-12-18, with assessment repairs on 2026-12-19, on branch
@@ -897,7 +905,7 @@ Implemented on 2026-12-18, with assessment repairs on 2026-12-19, on branch
 - Host counts (branch-owned diff against live target `bd42cf7`, including
   untracked files, excluding snapshots, fixture JSON, and this plan from line
   counts): 50 non-ExecPlan files against the 44-file limit; production
-  `beatcue/` net +1,926 lines across 13 files; tests net +3,396 lines across 22
+  `beatcue/` net +1,925 lines across 13 files; tests net +3,396 lines across 22
   test paths (22 counted files); configuration +68 lines across 3 files;
   documentation +363 lines across 7 files. Against planning base `9f219c8` the
   diff is 77 files and includes later `main` changes, so it is not
@@ -905,7 +913,7 @@ Implemented on 2026-12-18, with assessment repairs on 2026-12-19, on branch
   `tests/__snapshots__/test_walking_skeleton_bdd.ambr`.
 - Deviations: D5 self-reference not added (already covered by `main`'s
   `.deps` and dev pin); D6 uses Cuprum 0.2 native timeout/cancellation and
-  running-loop translation; D17–D24 record the rebase adaptation, tolerance
+  running-loop translation; D17–D25 record the rebase adaptation, tolerance
   overrun escalation (user decision pending on the overrun), and assessment
   repairs. The `FORCE_COLOR` hazard remains in vendored `scripts/uv_gate.py`
   (gates use `env -u FORCE_COLOR`); it was not patched locally.
@@ -2443,6 +2451,9 @@ File inventory (39 files; the limit in `Tolerances` is 44):
   Kept the post-publication cleanup warning non-fatal under a
   warnings-as-errors filter, added a regression test, documented the filter
   independence, and refreshed the branch-owned test and documentation counts.
+- 2026-12-31: ExecPlan assessment repair (D25). Corrected the branch-owned
+  production line count to +1,925 net lines; the escalation and scope decision
+  remain unchanged.
 - 2026-11-17: expert-panel revision. Fixed the lost `\u003e` escape text
   (D9); compacted the domain to four modules and generated the fixture at test
   time (D13), lowering the file inventory from about 56 to 39 and the
