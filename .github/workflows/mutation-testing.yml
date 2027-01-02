@@ -27,6 +27,10 @@ jobs:
       id-token: write  # OIDC workflow-source resolution
     uses: leynos/shared-actions/.github/workflows/mutation-mutmut.yml@cf35217c1372ad9ab76a841fb642b84ee3b98da7
     with:
+      # The real-process tests run ffprobe and ffmpeg, installed as CI does.
+      setup-commands: |
+        sudo apt-get update
+        sudo apt-get install --yes --no-install-recommends ffmpeg
       paths: "beatcue/"
       module-prefix-strip: ""
       python-version: "3.14"
